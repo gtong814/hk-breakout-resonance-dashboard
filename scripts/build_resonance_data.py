@@ -254,20 +254,24 @@ def _ingest_flow_payload(data, index: dict, overwrite: bool = True):
 
 
 def fetch_remote_flows() -> dict:
-    """從多個公開 dashboard JSON 合併資金流（後者僅補缺，不覆蓋已抓到嘅數值）"""
+    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN") or ""
+    headers = {"Accept": "application/vnd.github.v3.raw"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+
+    url = "https://api.github.com/repos/gtong814/hk-ccass-dashboard2/contents/data/latest.json"
     merged = {}
-    for url in FLOW_SOURCES:
-        try:
-            r = requests.get(url, timeout=20)
-            if not r.ok:
-                print(f"Flow source HTTP {r.status_code}: {url}")
-                continue
-            before = len(merged)
-            _ingest_flow_payload(r.json(), merged, overwrite=False)
-            print(f"Flow source OK (+{len(merged) - before} aliases): {url}")
-        except Exception as e:
-            print(f"Flow source failed ({url}): {e}")
+    try:
+        r = requests.get(url, headers=headers, timeout=20)
+        if not r.ok:
+            print(f"GitHub API {r.status_code}")
+            return merged
+        _ingest_flow_payload(r.json(), merged, overwrite=False)
+        print(f"Loaded {len(merged)} flow aliases from hk-ccass-dashboard2.")
+    except Exception as e:
+        print(f"Fetch failed: {e}")
     return merged
+
 
 
 def load_radar_flows() -> dict:
