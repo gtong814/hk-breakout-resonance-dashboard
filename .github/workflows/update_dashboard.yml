@@ -1,0 +1,29 @@
+name: Update HK Breakout Resonance Dashboard
+
+on:
+  schedule:
+    - cron: "15 16 * * 1-5" # 港股收市後 UTC 16:15 (HKT 00:15) 自動執行
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: pip install pandas yfinance requests
+      - name: Build resonance JSON
+        run: python scripts/build_resonance_data.py
+      - name: Commit & Push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add data/latest.json
+          git diff --staged --quiet || git commit -m "chore: update resonance data"
+          git push
