@@ -1,12 +1,16 @@
 import json
 import os
+import time
 from datetime import datetime, timezone, timedelta
 import pandas as pd
 import numpy as np
 import yfinance as yf
 
-# 追蹤清單（已放入你截圖中的重點標的，可隨時自行增減）
-TICKERS = {
+MAX_STOCKS = 500
+BATCH_SIZE = 50
+
+# 備援名單（當 akshare 暫時無法取得名單時使用）
+FALLBACK_TICKERS = {
     "0517.HK": "中遠海運國際",
     "0177.HK": "江蘇寧滬高速",
     "0267.HK": "中信股份",
@@ -24,22 +28,49 @@ TICKERS = {
     "6160.HK": "百濟神州",
 }
 
-def analyze_ticker(code: str, name: str):
-    df = yf.download(code, period="1y", interval="1d", progress=False, auto_adjust=False)
-    if df is None or df.empty or len(df) < 200:
+
+def get_ggt_tickers(limit: int = MAX_STOCKS) -> dict:
+    """從 akshare 取得港股通成份股名單（自動轉成 Yahoo Finance 0XXX.HK 格式）"""
+    try:
+        import akshare as ak
+        df = ak.stock_hk_ggt_components_em()
+        if df is not None and not df.empty:
+            code_col = "代码" if "代码" in df.columns else df.columns[0]
+            name_col = "名称" if "名称" in df.columns else df.columns[1]
+            tickers = {}
+            for _, r in df.iterrows():
+                raw = str(r[code_col]).strip()
+                digits = "".join(ch for ch in raw if ch.isdigit())
+                if not digits:
+                    continue
+                # Yahoo Finance 港股代碼為 4 碼或 5 碼（如 0700.HK、09988.HK -> 9988.HK）
+                yf_code = digits.zfill(4) if len(digits) <= 4 else digits.lstrip("0").zfill(4)
+                yf_code = f"{yf_code}.HK"
+                tickers[yf_code] = str(r[name_col]).strip()
+                if len(tickers) >= limit:
+                    break
+            if tickers:
+                print(f"Loaded {len(tickers)} GGT stocks from akshare.")
+                return tickers
+    except Exception as e:
+        print(f"akshare failed, using fallback tickers: {e}")
+    return FALLBACK_TICKERS
+
+
+def calc_metrics_from_df(code: str, name: str, df: pd.DataFrame):
+    if df is None or df.empty:
+        return None
+    df = df.dropna(subset=["Close", "Volume"])
+    if len(df) < 200:
         return None
 
-    # 處理 yfinance 可能回傳 MultiIndex 的情況
-    if isinstance(df.columns, pd.MultiIndex):
-        df.columns = df.columns.get_level_values(0)
-
-    close = df["Close"].dropna()
-    vol = df["Volume"].dropna()
-    if len(close) < 200:
-        return None
+    close = df["Close"]
+    vol = df["Volume"]
 
     price = float(close.iloc[-1])
     prev = float(close.iloc[-2])
+    if prev <= 0 or price <= 0:
+        return None
     chg = (price - prev) / prev * 100.0
 
     ma50 = float(close.rolling(50).mean().iloc[-1])
@@ -48,28 +79,33 @@ def analyze_ticker(code: str, name: str):
 
     bias50 = (price - ma50) / ma50 * 100.0
     bias200 = (price - ma200) / ma200 * 100.0
+    slope200 = (ma200 - ma200_prev) / ma200_prev * 100.0
 
     vol_ma20 = float(vol.rolling(20).mean().iloc[-1])
     vol_ratio = float(vol.iloc[-1] / vol_ma20) if vol_ma20 > 0 else 1.0
 
-    # 簡化版 Weinstein 階段判定
-    slope200 = (ma200 - ma200_prev) / ma200_prev * 100.0
+    # 修正後 Weinstein 階段判定（解決 200D 乖離為正卻顯示「200D下方」的矛盾）
     if price > ma200 and price > ma50 and slope200 >= 0:
         stage = "Stage 2A 突破" if bias50 <= 10 else "Stage 2B 延伸"
+    elif price > ma200 and slope200 < 0:
+        stage = "Stage 1/3 整固"
     elif price > ma200 and price <= ma50:
         stage = "Stage 1/3 整固"
     else:
         stage = "Stage 4 下跌"
 
-    # 操作建議判定
-    if stage == "Stage 2A 突破" and bias50 <= 5.0 and vol_ratio >= 1.5:
+    # 操作建議與說明
+    if stage == "Stage 2A 突破" and 0 <= bias50 <= 5.0 and vol_ratio >= 1.5:
         action, note = "試倉", "低乖離+放量突破"
     elif stage.startswith("Stage 2") and bias50 > 8.0:
         action, note = "等回踩", "50D乖離>8%，不追高"
     elif stage.startswith("Stage 2"):
         action, note = "核對週線", "偏強但量能待放大"
     elif stage == "Stage 1/3 整固":
-        action, note = "底倉", "均線上方整固"
+        if slope200 < 0:
+            action, note = "觀望", "站上200D但斜率向下"
+        else:
+            action, note = "底倉", "均線上方整固"
     else:
         action, note = "觀望", "處於200D下方，迴避"
 
@@ -80,7 +116,7 @@ def analyze_ticker(code: str, name: str):
     elif stage == "Stage 2B 延伸":
         score += 25
     elif stage == "Stage 1/3 整固":
-        score += 10
+        score += 12 if slope200 >= 0 else 6
     else:
         score -= 10
 
@@ -116,15 +152,41 @@ def analyze_ticker(code: str, name: str):
         "note": note,
     }
 
+
 def main():
+    tickers = get_ggt_tickers(MAX_STOCKS)
+    codes = list(tickers.keys())
     stocks = []
-    for code, name in TICKERS.items():
+
+    for i in range(0, len(codes), BATCH_SIZE):
+        batch = codes[i:i + BATCH_SIZE]
+        print(f"Downloading batch {i // BATCH_SIZE + 1}/{(len(codes) - 1) // BATCH_SIZE + 1} ({len(batch)} tickers)...")
         try:
-            row = analyze_ticker(code, name)
-            if row:
-                stocks.append(row)
+            raw = yf.download(
+                batch,
+                period="1y",
+                interval="1d",
+                group_by="ticker",
+                progress=False,
+                auto_adjust=False,
+                threads=True,
+            )
+            for code in batch:
+                try:
+                    if len(batch) == 1:
+                        sub_df = raw
+                    elif isinstance(raw.columns, pd.MultiIndex) and code in raw.columns.get_level_values(0):
+                        sub_df = raw[code]
+                    else:
+                        continue
+                    row = calc_metrics_from_df(code, tickers[code], sub_df)
+                    if row:
+                        stocks.append(row)
+                except Exception as e:
+                    print(f"Parse skip {code}: {e}")
         except Exception as e:
-            print(f"Skip {code}: {e}")
+            print(f"Batch error: {e}")
+        time.sleep(0.5)
 
     total = len(stocks) or 1
     s2_count = sum(1 for s in stocks if s["stage"].startswith("Stage 2"))
@@ -158,6 +220,7 @@ def main():
     with open("data/latest.json", "w", encoding="utf-8") as f:
         json.dump(payload, f, ensure_ascii=False, indent=2)
     print(f"Saved data/latest.json with {len(stocks)} stocks.")
+
 
 if __name__ == "__main__":
     main()
