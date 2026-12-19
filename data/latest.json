@@ -1,10 +1,10 @@
 {
-  "updated_at": "2026-12-19 20:08 HKT",
+  "updated_at": "2026-12-19 20:18 HKT",
   "regime": {
-    "label": "負面 (Stage 4 偏弱)",
-    "s4_pct": 60.0,
+    "label": "中性 (震盪分化)",
+    "s4_pct": 46.7,
     "s2_pct": 26.7,
-    "sata6_pct": 20.0
+    "sata6_pct": 33.3
   },
   "stocks": [
     {
@@ -57,30 +57,30 @@
       "name": "中遠海運國際",
       "price": 7.22,
       "chg": 3.0,
-      "stage": "Stage 4 下跌",
+      "stage": "Stage 1/3 整固",
       "bias50": 4.85,
       "bias200": 12.58,
       "vol_ratio": 2.96,
       "flow5": null,
       "flow20": null,
-      "score": 55,
+      "score": 71,
       "action": "觀望",
-      "note": "處於200D下方，迴避"
+      "note": "站上200D但斜率向下"
     },
     {
       "code": "0267.HK",
       "name": "中信股份",
       "price": 12.74,
       "chg": 1.76,
-      "stage": "Stage 4 下跌",
+      "stage": "Stage 1/3 整固",
       "bias50": 2.44,
       "bias200": 2.11,
       "vol_ratio": 1.84,
       "flow5": null,
       "flow20": null,
-      "score": 48,
+      "score": 64,
       "action": "觀望",
-      "note": "處於200D下方，迴避"
+      "note": "站上200D但斜率向下"
     },
     {
       "code": "6160.HK",
@@ -108,7 +108,7 @@
       "vol_ratio": 1.13,
       "flow5": null,
       "flow20": null,
-      "score": 33,
+      "score": 35,
       "action": "底倉",
       "note": "均線上方整固"
     },
@@ -123,7 +123,7 @@
       "vol_ratio": 1.12,
       "flow5": null,
       "flow20": null,
-      "score": 33,
+      "score": 35,
       "action": "底倉",
       "note": "均線上方整固"
     },
