@@ -3,23 +3,19 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>港股通高勝率爆升共振儀表板</title>
+  <title>HK 彈床 × 衝浪帶 × 共振爆升儀表板</title>
   <style>
     :root {
-      --bg: #0b1120;
-      --card: #111827;
-      --card-2: #1f2937;
-      --border: #334155;
-      --text: #f1f5f9;
+      --bg: #0f172a;
+      --card: #1e293b;
+      --card2: #0b1220;
+      --text: #e2e8f0;
       --muted: #94a3b8;
-      /* 綠升紅跌 */
-      --up: #10b981;
-      --up-bg: rgba(16, 185, 129, 0.14);
-      --down: #ef4444;
-      --down-bg: rgba(239, 68, 68, 0.14);
-      --warn: #f59e0b;
-      --warn-bg: rgba(245, 158, 11, 0.14);
-      --accent: #38bdf8;
+      --border: #334155;
+      --green: #22c55e;
+      --red: #ef4444;
+      --amber: #f59e0b;
+      --blue: #38bdf8;
     }
     * { box-sizing: border-box; }
     body {
@@ -27,97 +23,109 @@
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang HK", "Microsoft JhengHei", sans-serif;
       background: var(--bg);
       color: var(--text);
-      line-height: 1.5;
+      padding: 16px;
     }
-    .container { max-width: 1400px; margin: 0 auto; padding: 20px; }
-    header {
+    .container { max-width: 1380px; margin: 0 auto; }
+    .header {
       display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
-      gap: 12px; margin-bottom: 18px; border-bottom: 1px solid var(--border); padding-bottom: 14px;
+      gap: 12px; margin-bottom: 14px;
     }
-    h1 { margin: 0; font-size: 1.45rem; }
-    .meta { color: var(--muted); font-size: 0.88rem; }
-    .regime-grid {
-      display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-      gap: 12px; margin-bottom: 18px;
+    h1 { margin: 0; font-size: 20px; }
+    .meta { font-size: 12px; color: var(--muted); }
+    .kpis {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 10px; margin-bottom: 14px;
     }
     .kpi {
-      background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px;
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 10px; padding: 12px 14px;
     }
-    .kpi .label { color: var(--muted); font-size: 0.8rem; margin-bottom: 4px; }
-    .kpi .value { font-size: 1.35rem; font-weight: 700; }
-    .kpi.up .value { color: var(--up); }
-    .kpi.down .value { color: var(--down); }
-    .kpi.warn .value { color: var(--warn); }
+    .kpi .label { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+    .kpi .value { font-size: 22px; font-weight: 700; }
     .controls {
-      display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
-      background: var(--card); border: 1px solid var(--border); border-radius: 10px;
-      padding: 12px 14px; margin-bottom: 16px;
+      display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 10px; padding: 10px 12px; margin-bottom: 14px;
     }
-    input[type="text"], select, button {
-      background: var(--card-2); color: var(--text); border: 1px solid var(--border);
-      border-radius: 6px; padding: 7px 12px; font-size: 0.9rem;
+    input[type="text"], select {
+      background: var(--card2); color: var(--text);
+      border: 1px solid var(--border); border-radius: 6px;
+      padding: 7px 10px; font-size: 13px;
     }
-    button { cursor: pointer; background: #0284c7; border-color: #0284c7; font-weight: 600; }
-    button:hover { opacity: 0.92; }
+    .chip {
+      background: var(--card2); color: var(--text);
+      border: 1px solid var(--border); border-radius: 999px;
+      padding: 6px 11px; font-size: 12px; cursor: pointer;
+    }
+    .chip.active { background: #1d4ed8; border-color: #3b82f6; font-weight: 600; }
     .table-wrap {
-      overflow-x: auto; background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+      overflow-x: auto; background: var(--card);
+      border: 1px solid var(--border); border-radius: 10px;
     }
-    table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
-    th, td { padding: 11px 12px; border-bottom: 1px solid #1e293b; text-align: left; white-space: nowrap; }
-    th { background: #0f172a; color: var(--muted); position: sticky; top: 0; font-weight: 600; }
-    tr:hover { background: rgba(56, 189, 248, 0.06); }
-    .up { color: var(--up); font-weight: 600; }
-    .down { color: var(--down); font-weight: 600; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td {
+      padding: 10px 10px; border-bottom: 1px solid var(--border);
+      text-align: right; white-space: nowrap;
+    }
+    th:nth-child(1), th:nth-child(2), th:nth-child(4), th:nth-child(11),
+    td:nth-child(1), td:nth-child(2), td:nth-child(4), td:nth-child(11) {
+      text-align: left;
+    }
+    th {
+      background: #162032; color: #cbd5e1; position: sticky; top: 0;
+      font-weight: 600; cursor: pointer;
+    }
+    tr:hover td { background: rgba(56, 189, 248, 0.06); }
+    .pos { color: var(--green); font-weight: 600; }
+    .neg { color: var(--red); font-weight: 600; }
+    .muted { color: var(--muted); }
     .badge {
-      display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.78rem; font-weight: 600;
+      display: inline-block; padding: 2px 7px; border-radius: 999px;
+      font-size: 11px; font-weight: 600; border: 1px solid transparent;
     }
-    .b-up { background: var(--up-bg); color: var(--up); }
-    .b-down { background: var(--down-bg); color: var(--down); }
-    .b-warn { background: var(--warn-bg); color: var(--warn); }
-    .score-bar {
-      width: 72px; height: 7px; background: #1e293b; border-radius: 999px; overflow: hidden; display: inline-block; vertical-align: middle; margin-right: 6px;
-    }
-    .score-fill { height: 100%; background: var(--up); }
-    footer { margin-top: 16px; color: var(--muted); font-size: 0.8rem; }
+    .b-buy { background: rgba(34,197,94,0.14); color: #86efac; border-color: rgba(34,197,94,0.35); }
+    .b-wait { background: rgba(245,158,11,0.14); color: #fcd34d; border-color: rgba(245,158,11,0.35); }
+    .b-warn { background: rgba(239,68,68,0.14); color: #fca5a5; border-color: rgba(239,68,68,0.35); }
+    .b-stage { background: rgba(56,189,248,0.12); color: #7dd3fc; border-color: rgba(56,189,248,0.3); }
+    .tv-link { color: var(--blue); text-decoration: none; font-weight: 600; }
+    .tv-link:hover { text-decoration: underline; }
+    .empty { padding: 24px; text-align: center; color: var(--muted); }
   </style>
 </head>
 <body>
   <div class="container">
-    <header>
+    <div class="header">
       <div>
-        <h1>港股通高勝率爆升共振儀表板</h1>
-        <div class="meta" id="updateMeta">整合：Stage 寬度濾網 × Stage 2A 量化突破 × 週線 30EMA/RS × 北水資金流</div>
+        <h1>HK 彈床 × 衝浪帶 × 共振爆升儀表板</h1>
+        <div class="meta" id="metaInfo">載入 data/latest.json 中...</div>
       </div>
-      <div>
-        <button id="exportBtn">匯出 CSV</button>
-      </div>
-    </header>
+      <div class="meta">綠升紅跌｜搭配 TradingView 核對 10/20 EMA（衝浪帶）與 150/200/250 SMA（彈床區）</div>
+    </div>
 
-    <section class="regime-grid" id="regimeGrid">
-      <div class="kpi down"><div class="label">大市環境濾網 (hk-stage-dashboard)</div><div class="value" id="kpiRegime">偏弱 · 控制倉位</div></div>
-      <div class="kpi down"><div class="label">Stage 4 佔比</div><div class="value" id="kpiS4">70.8%</div></div>
-      <div class="kpi warn"><div class="label">Stage 2 佔比</div><div class="value" id="kpiS2">16.7%</div></div>
-      <div class="kpi warn"><div class="label">SATA ≥ 6 強勢佔比</div><div class="value" id="kpiSata">22.9%</div></div>
-    </section>
+    <div class="kpis">
+      <div class="kpi"><div class="label">大市環境濾網</div><div class="value" id="kpiEnv">-</div></div>
+      <div class="kpi"><div class="label">Stage 4 佔比</div><div class="value" id="kpiS4">-</div></div>
+      <div class="kpi"><div class="label">Stage 2 佔比</div><div class="value" id="kpiS2">-</div></div>
+      <div class="kpi"><div class="label">SATA ≥ 6 強勢佔比</div><div class="value" id="kpiSata">-</div></div>
+      <div class="kpi"><div class="label">5日/20日資金流命中</div><div class="value" id="kpiFlowHit">-</div></div>
+    </div>
 
-    <section class="controls">
-      <input type="text" id="searchInput" placeholder="搜尋代號或名稱（如 0517、紫金）" />
-      <select id="actionFilter">
-        <option value="ALL">全部操作建議</option>
-        <option value="試倉">符合紀律／可試倉</option>
-        <option value="等回踩">趨勢強／等回踩</option>
-        <option value="核對週線">資金強／待核對週線</option>
-        <option value="底倉">低波防守底倉</option>
-        <option value="觀望">暫時觀望</option>
-      </select>
-      <select id="sortSelect">
+    <div class="controls">
+      <input type="text" id="searchBox" placeholder="搜尋代號或名稱 (如 1177, 2269)" />
+      <select id="sortBy">
         <option value="score_desc">排序：共振評分 (高→低)</option>
         <option value="vol_desc">排序：量比 (高→低)</option>
-        <option value="bias50_asc">排序：50D 乖離 (低→高)</option>
+        <option value="chg_desc">排序：漲跌幅 (高→低)</option>
         <option value="flow5_desc">排序：5日資金流 (高→低)</option>
+        <option value="bias50_asc">排序：50D乖離 (低→高)</option>
       </select>
-      <span class="meta" id="rowCount">顯示 0 隻</span>
-    </section>
+      <button class="chip active" data-filter="all">全部</button>
+      <button class="chip" data-filter="stage2a">Stage 2A 突破</button>
+      <button class="chip" data-filter="lowbias_vol">低乖離 + 放量</button>
+      <button class="chip" data-filter="has_flow">有 5/20日資金流</button>
+      <button class="chip" data-filter="high_score">共振 ≥ 80</button>
+      <span class="meta" id="countInfo" style="margin-left:auto;"></span>
+    </div>
 
     <div class="table-wrap">
       <table>
@@ -126,143 +134,182 @@
             <th>代號</th>
             <th>名稱</th>
             <th>收盤價</th>
-            <th>漲跌%</th>
             <th>階段</th>
+            <th>漲跌%</th>
             <th>50D乖離%</th>
             <th>200D乖離%</th>
             <th>量比</th>
             <th>5日資金流</th>
             <th>20日資金流</th>
-            <th>共振評分</th>
-            <th>操作建議</th>
+            <th>共振／彈床衝浪建議</th>
           </tr>
         </thead>
         <tbody id="tbody"></tbody>
       </table>
+      <div class="empty" id="emptyMsg" style="display:none;">暫無符合條件的股票</div>
     </div>
-    <footer>配色慣例：綠升紅跌｜分數權重：大市濾網 15% + 階段與乖離 35% + 量比與 RS 25% + 資金流共振 25%。僅供量化復盤與教學參考。</footer>
   </div>
 
   <script>
-    // 預設種子資料（來自你 2026-12-18/19 的實拍截圖；建立 data/latest.json 後會自動覆蓋）
-    const FALLBACK_DATA = {
-      updated_at: "2026-12-19 19:52 HKT (內建展示資料)",
-      regime: { label: "負面 (Stage 4 偏弱)", s4_pct: 70.8, s2_pct: 16.7, sata6_pct: 22.9 },
-      stocks: [
-        { code: "0517.HK", name: "中遠海運國際", price: 7.22, chg: 3.00, stage: "Stage 2A 突破", bias50: 4.85, bias200: 18.27, vol_ratio: 3.00, flow5: null, flow20: null, action: "試倉", note: "低乖離+3x放量+RS領先" },
-        { code: "0177.HK", name: "江蘇寧滬高速", price: 11.05, chg: 2.50, stage: "Stage 2A 突破", bias50: 2.02, bias200: 11.32, vol_ratio: 2.42, flow5: null, flow20: null, action: "試倉", note: "50D乖離極低+健康放量" },
-        { code: "0267.HK", name: "中信股份", price: 12.74, chg: 1.76, stage: "Stage 2A 突破", bias50: 2.44, bias200: 4.92, vol_ratio: 1.87, flow5: null, flow20: null, action: "試倉", note: "貼近均線剛突破" },
-        { code: "0144.HK", name: "招商局港口", price: 18.93, chg: 2.66, stage: "Stage 2A 突破", bias50: 9.66, bias200: 21.46, vol_ratio: 2.20, flow5: null, flow20: null, action: "等回踩", note: "50D乖離>8%，不追高" },
-        { code: "2162.HK", name: "康諾亞", price: 78.25, chg: 4.40, stage: "Stage 2A 突破", bias50: 8.25, bias200: 10.04, vol_ratio: 1.81, flow5: null, flow20: null, action: "等回踩", note: "有未補缺口75.8-76.2" },
-        { code: "2899.HK", name: "紫金礦業", price: 25.04, chg: 0.81, stage: "雷達資金流入", bias50: null, bias200: null, vol_ratio: 1.31, flow5: 20.60, flow20: 19.20, action: "核對週線", note: "5/20日資金最一致" },
-        { code: "1024.HK", name: "快手-W", price: 21.32, chg: 0.66, stage: "雷達資金流入", bias50: null, bias200: null, vol_ratio: 1.22, flow5: 41.00, flow20: 10.50, action: "核對週線", note: "短線爆發力強，需驗30EMA" },
-        { code: "1398.HK", name: "工商銀行", price: 7.64, chg: 1.53, stage: "雷達資金流入", bias50: null, bias200: null, vol_ratio: 1.13, flow5: 23.50, flow20: 12.80, action: "底倉", note: "低波防守，資金平穩" },
-        { code: "0939.HK", name: "建設銀行", price: 10.04, chg: 1.57, stage: "雷達資金流入", bias50: null, bias200: null, vol_ratio: 1.12, flow5: 25.90, flow20: 7.10, action: "底倉", note: "與1398同步走穩" },
-        { code: "0700.HK", name: "騰訊控股", price: 341.00, chg: null, stage: "Stage 4 下跌", bias50: null, bias200: -17.96, vol_ratio: 0.58, flow5: null, flow20: null, action: "觀望", note: "週線RS -16.24%，迴避" }
-      ]
-    };
+    let allRows = [];
+    let activeFilter = "all";
 
-    function calcScore(s) {
-      let score = 15; // 基礎分（大市偏弱時保持保守）
-      if (s.stage.includes("Stage 2A")) score += 30;
-      else if (s.stage.includes("資金流入")) score += 18;
-      else if (s.stage.includes("Stage 4")) score -= 10;
+    function num(v, d = null) {
+      const n = Number(v);
+      return Number.isFinite(n) ? n : d;
+    }
 
-      if (s.bias50 !== null) {
-        if (s.bias50 >= 0 && s.bias50 <= 5) score += 20;
-        else if (s.bias50 <= 8) score += 12;
-        else score += 4;
+    function fmt(v, digits = 2, suffix = "") {
+      const n = num(v);
+      if (n === null) return "-";
+      return n.toFixed(digits) + suffix;
+    }
+
+    function fmtSigned(v, digits = 2, suffix = "") {
+      const n = num(v);
+      if (n === null) return "-";
+      const cls = n > 0 ? "pos" : (n < 0 ? "neg" : "");
+      const sign = n > 0 ? "+" : "";
+      return `<span class="${cls}">${sign}${n.toFixed(digits)}${suffix}</span>`;
+    }
+
+    function tvCode(code) {
+      const d = String(code || "").replace(/\D/g, "").replace(/^0+/, "");
+      return `HKEX:${d || "700"}`;
+    }
+
+    function getSignalTag(r) {
+      const score = num(r.score, 0);
+      const b50 = num(r.bias50, 999);
+      const b200 = num(r.bias200, 999);
+      const vr = num(r.vol_ratio, 0);
+      const f5 = num(r.flow5);
+      const f20 = num(r.flow20);
+      const st = String(r.stage || "");
+
+      if (b50 > 8 || b200 > 25) {
+        return `<span class="badge b-warn">高乖離慎追</span> <span class="muted">分數 ${score}｜等回踩衝浪帶</span>`;
       }
-      if (s.vol_ratio !== null) {
-        if (s.vol_ratio >= 2.0) score += 18;
-        else if (s.vol_ratio >= 1.5) score += 12;
-        else if (s.vol_ratio >= 1.1) score += 6;
+      if (st.includes("2A") && b50 <= 6 && vr >= 1.5) {
+        const flowTxt = (f5 !== null && f5 > 0) ? "＋資金回流" : "";
+        return `<span class="badge b-buy">試倉候選</span> <span class="muted">分數 ${score}｜低乖離+放量${flowTxt}</span>`;
       }
-      if (s.flow5 !== null && s.flow5 > 0) score += 10;
-      if (s.flow20 !== null && s.flow20 > 0) score += 7;
-      return Math.max(0, Math.min(100, Math.round(score)));
+      if (f5 !== null && f5 > 0 && f20 !== null && f20 > 0) {
+        return `<span class="badge b-buy">雙正資金流</span> <span class="muted">分數 ${score}｜核對 10/20EMA</span>`;
+      }
+      if (st.includes("2A") || st.includes("1/3")) {
+        return `<span class="badge b-wait">觀察核對</span> <span class="muted">分數 ${score}｜確認彈床支撐</span>`;
+      }
+      return `<span class="muted">分數 ${score || "-"}｜${r.action || "暫緩"}</span>`;
     }
 
-    let currentRows = [];
-
-    function render(data) {
-      document.getElementById("updateMeta").textContent = `更新時間：${data.updated_at} ｜ 整合：Stage 寬度 × Stage 2A × 週線 30EMA/RS × 北水資金流`;
-      document.getElementById("kpiRegime").textContent = data.regime.label;
-      document.getElementById("kpiS4").textContent = `${data.regime.s4_pct}%`;
-      document.getElementById("kpiS2").textContent = `${data.regime.s2_pct}%`;
-      document.getElementById("kpiSata").textContent = `${data.regime.sata6_pct}%`;
-
-      currentRows = data.stocks.map(s => ({ ...s, score: s.score ?? calcScore(s) }));
-      applyFilters();
+    function normalizeRow(raw) {
+      return {
+        code: raw.code || raw.ticker || raw.symbol || "",
+        name: raw.name || raw.cn_name || "-",
+        close: num(raw.close ?? raw.price),
+        chg: num(raw.chg_pct ?? raw.pct_chg ?? raw.chg),
+        stage: raw.stage || raw.stage_label || "-",
+        bias50: num(raw.bias50 ?? raw.bias_50d ?? raw.dist_50d),
+        bias200: num(raw.bias200 ?? raw.bias_200d ?? raw.dist_200d),
+        vol_ratio: num(raw.vol_ratio ?? raw.vr),
+        flow5: num(raw.flow5 ?? raw.flow_5d),
+        flow20: num(raw.flow20 ?? raw.flow_20d),
+        score: num(raw.score ?? raw.resonance_score, 0),
+        action: raw.action || raw.advice || "",
+      };
     }
 
-    function fmtNum(v, suffix = "") {
-      return v === null || v === undefined ? "-" : `${v > 0 && suffix === "%" ? "+" : ""}${Number(v).toFixed(2)}${suffix}`;
-    }
+    function render() {
+      const q = document.getElementById("searchBox").value.trim().toLowerCase();
+      const sortBy = document.getElementById("sortBy").value;
 
-    function badgeClass(action) {
-      if (action === "試倉") return "b-up";
-      if (action === "等回踩" || action === "核對週線") return "b-warn";
-      if (action === "觀望") return "b-down";
-      return "b-up";
-    }
-
-    function applyFilters() {
-      const q = document.getElementById("searchInput").value.trim().toLowerCase();
-      const act = document.getElementById("actionFilter").value;
-      const sortBy = document.getElementById("sortSelect").value;
-
-      let rows = currentRows.filter(s => {
-        const matchQ = !q || s.code.toLowerCase().includes(q) || s.name.toLowerCase().includes(q);
-        const matchAct = act === "ALL" || s.action === act;
-        return matchQ && matchAct;
+      let rows = allRows.filter(r => {
+        if (q && !`${r.code} ${r.name}`.toLowerCase().includes(q)) return false;
+        if (activeFilter === "stage2a") return String(r.stage).includes("2A");
+        if (activeFilter === "lowbias_vol") return (r.bias50 !== null && r.bias50 <= 6) && (r.vol_ratio !== null && r.vol_ratio >= 1.5);
+        if (activeFilter === "has_flow") return r.flow5 !== null || r.flow20 !== null;
+        if (activeFilter === "high_score") return r.score >= 80;
+        return true;
       });
 
       rows.sort((a, b) => {
-        if (sortBy === "score_desc") return b.score - a.score;
         if (sortBy === "vol_desc") return (b.vol_ratio ?? -999) - (a.vol_ratio ?? -999);
+        if (sortBy === "chg_desc") return (b.chg ?? -999) - (a.chg ?? -999);
+        if (sortBy === "flow5_desc") return (b.flow5 ?? -999999) - (a.flow5 ?? -999999);
         if (sortBy === "bias50_asc") return (a.bias50 ?? 999) - (b.bias50 ?? 999);
-        if (sortBy === "flow5_desc") return (b.flow5 ?? -999) - (a.flow5 ?? -999);
-        return 0;
+        return (b.score ?? -999) - (a.score ?? -999);
       });
 
-      document.getElementById("rowCount").textContent = `顯示 ${rows.length} 隻`;
       const tbody = document.getElementById("tbody");
-      tbody.innerHTML = rows.map(s => `
+      const emptyMsg = document.getElementById("emptyMsg");
+      document.getElementById("countInfo").textContent = `顯示 ${rows.length} / ${allRows.length} 隻`;
+
+      if (!rows.length) {
+        tbody.innerHTML = "";
+        emptyMsg.style.display = "block";
+        return;
+      }
+      emptyMsg.style.display = "none";
+
+      tbody.innerHTML = rows.map(r => `
         <tr>
-          <td><strong>${s.code}</strong></td>
-          <td>${s.name}</td>
-          <td>${fmtNum(s.price)}</td>
-          <td class="${(s.chg ?? 0) >= 0 ? "up" : "down"}">${fmtNum(s.chg, "%")}</td>
-          <td>${s.stage}</td>
-          <td class="${s.bias50 !== null && s.bias50 <= 5 ? "up" : s.bias50 > 8 ? "down" : ""}">${fmtNum(s.bias50, "%")}</td>
-          <td>${fmtNum(s.bias200, "%")}</td>
-          <td class="${(s.vol_ratio ?? 0) >= 1.8 ? "up" : ""}">${s.vol_ratio ? s.vol_ratio.toFixed(2) + "x" : "-"}</td>
-          <td class="${(s.flow5 ?? 0) > 0 ? "up" : (s.flow5 ?? 0) < 0 ? "down" : ""}">${fmtNum(s.flow5)}</td>
-          <td class="${(s.flow20 ?? 0) > 0 ? "up" : (s.flow20 ?? 0) < 0 ? "down" : ""}">${fmtNum(s.flow20)}</td>
-          <td><span class="score-bar"><span class="score-fill" style="width:${s.score}%"></span></span><strong>${s.score}</strong></td>
-          <td><span class="badge ${badgeClass(s.action)}">${s.action}</span> <span class="meta">${s.note || ""}</span></td>
+          <td><a class="tv-link" href="https://www.tradingview.com/chart/?symbol=${tvCode(r.code)}" target="_blank" rel="noopener">${r.code}</a></td>
+          <td>${r.name}</td>
+          <td>${fmt(r.close, 2)}</td>
+          <td><span class="badge b-stage">${r.stage}</span></td>
+          <td>${fmtSigned(r.chg, 2, "%")}</td>
+          <td>${fmtSigned(r.bias50, 2, "%")}</td>
+          <td>${fmtSigned(r.bias200, 2, "%")}</td>
+          <td>${r.vol_ratio !== null ? r.vol_ratio.toFixed(2) + "x" : "-"}</td>
+          <td>${fmtSigned(r.flow5, 2)}</td>
+          <td>${fmtSigned(r.flow20, 2)}</td>
+          <td>${getSignalTag(r)}</td>
         </tr>
       `).join("");
     }
 
-    document.getElementById("searchInput").addEventListener("input", applyFilters);
-    document.getElementById("actionFilter").addEventListener("change", applyFilters);
-    document.getElementById("sortSelect").addEventListener("change", applyFilters);
-    document.getElementById("exportBtn").addEventListener("click", () => {
-      const headers = ["code,name,price,chg,stage,bias50,bias200,vol_ratio,flow5,flow20,score,action,note"];
-      const lines = currentRows.map(s => [s.code, s.name, s.price, s.chg, s.stage, s.bias50, s.bias200, s.vol_ratio, s.flow5, s.flow20, s.score, s.action, s.note].join(","));
-      const blob = new Blob(["\uFEFF" + headers.concat(lines).join("\n")], { type: "text/csv;charset=utf-8;" });
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = "hk_breakout_resonance.csv";
-      a.click();
+    async function init() {
+      try {
+        const res = await fetch("./data/latest.json?t=" + Date.now());
+        if (!res.ok) throw new Error("無法讀取 data/latest.json");
+        const data = await res.json();
+
+        const rawList = Array.isArray(data) ? data : (data.stocks || data.rows || data.items || []);
+        allRows = rawList.map(normalizeRow);
+
+        const meta = data.meta || data.summary || {};
+        document.getElementById("metaInfo").textContent =
+          `更新時間：${meta.updated_at || data.updated_at || "未提供"}｜總計 ${allRows.length} 隻`;
+
+        document.getElementById("kpiEnv").textContent = meta.env_label || meta.market_regime || "請看 Stage 4 佔比";
+        document.getElementById("kpiS4").textContent = meta.stage4_pct != null ? `${Number(meta.stage4_pct).toFixed(1)}%` : "-";
+        document.getElementById("kpiS2").textContent = meta.stage2_pct != null ? `${Number(meta.stage2_pct).toFixed(1)}%` : "-";
+        document.getElementById("kpiSata").textContent = meta.sata_ge6_pct != null ? `${Number(meta.sata_ge6_pct).toFixed(1)}%` : "-";
+
+        const flowHit = allRows.filter(r => r.flow5 !== null || r.flow20 !== null).length;
+        document.getElementById("kpiFlowHit").textContent = `${flowHit} / ${allRows.length}`;
+
+        render();
+      } catch (err) {
+        document.getElementById("metaInfo").textContent = "載入失敗：" + err.message;
+        document.getElementById("emptyMsg").style.display = "block";
+        document.getElementById("emptyMsg").textContent = "找不到 ./data/latest.json，請確認 GitHub repo 內 data/latest.json 已存在。";
+      }
+    }
+
+    document.getElementById("searchBox").addEventListener("input", render);
+    document.getElementById("sortBy").addEventListener("change", render);
+    document.querySelectorAll(".chip").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".chip").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        activeFilter = btn.dataset.filter;
+        render();
+      });
     });
 
-    fetch("data/latest.json?t=" + Date.now())
-      .then(r => r.ok ? r.json() : Promise.reject())
-      .then(render)
-      .catch(() => render(FALLBACK_DATA));
+    init();
   </script>
 </body>
 </html>
