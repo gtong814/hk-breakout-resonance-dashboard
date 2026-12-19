@@ -1,10 +1,10 @@
 {
-  "updated_at": "2026-12-19 20:37 HKT",
+  "updated_at": "2026-12-19 20:42 HKT",
   "regime": {
     "label": "負面 (Stage 4 偏弱)",
-    "s4_pct": 72.0,
-    "s2_pct": 10.7,
-    "sata6_pct": 12.0
+    "s4_pct": 72.4,
+    "s2_pct": 10.5,
+    "sata6_pct": 11.8
   },
   "stocks": [
     {
@@ -901,6 +901,21 @@
       "bias50": -1.61,
       "bias200": -0.08,
       "vol_ratio": 1.09,
+      "flow5": null,
+      "flow20": null,
+      "score": 5,
+      "action": "觀望",
+      "note": "處於200D下方，迴避"
+    },
+    {
+      "code": "1093.HK",
+      "name": "石藥集團",
+      "price": 8.29,
+      "chg": 0.42,
+      "stage": "Stage 4 下跌",
+      "bias50": -0.63,
+      "bias200": -2.22,
+      "vol_ratio": 0.97,
       "flow5": null,
       "flow20": null,
       "score": 5,
