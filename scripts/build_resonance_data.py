@@ -5,6 +5,7 @@ import time
 from datetime import datetime, timezone, timedelta
 import pandas as pd
 import numpy as np
+import requests
 import yfinance as yf
 
 MAX_STOCKS = 500
@@ -85,6 +86,68 @@ def get_ggt_tickers(limit: int = MAX_STOCKS) -> dict:
         print(f"akshare failed, using fallback tickers: {e}")
 
     return {normalize_hk_ticker(k): v for k, v in FALLBACK_TICKERS.items() if normalize_hk_ticker(k)}
+
+
+def load_radar_flows() -> dict:
+    """讀取可選嘅本機 data/radar_flows.json"""
+    flow_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "radar_flows.json")
+    if not os.path.exists(flow_path):
+        return {}
+    try:
+        with open(flow_path, "r", encoding="utf-8") as f:
+            raw = json.load(f)
+        flows = {}
+        if isinstance(raw, dict):
+            for k, v in raw.items():
+                norm = normalize_hk_ticker(k)
+                if not norm or not isinstance(v, dict):
+                    continue
+                flows[norm] = {
+                    "flow5": v.get("flow5"),
+                    "flow20": v.get("flow20"),
+                }
+        return flows
+    except Exception as e:
+        print(f"Load radar_flows.json failed: {e}")
+        return {}
+
+
+def _extract_flow_pair(row: dict):
+    """相容 hk-ccass-dashboard2 內常見嘅 5日／20日資金流欄位名稱"""
+    f5_keys = ("flow5", "flow_5d", "net_flow_5d", "sb_flow_5d", "southbound_5d", "flow_5", "main_flow_5d")
+    f20_keys = ("flow20", "flow_20d", "net_flow_20d", "sb_flow_20d", "southbound_20d", "flow_20", "main_flow_20d")
+    f5 = next((row[k] for k in f5_keys if row.get(k) is not None), None)
+    f20 = next((row[k] for k in f20_keys if row.get(k) is not None), None)
+    return f5, f20
+
+
+def fetch_ccass_dashboard2_flows() -> dict:
+    """由 gtong814/hk-ccass-dashboard2/data/latest.json 一次過抓資金流"""
+    url = "https://raw.githubusercontent.com/gtong814/hk-ccass-dashboard2/main/data/latest.json"
+    flows = {}
+    try:
+        r = requests.get(url, timeout=20)
+        if not r.ok:
+            print(f"ccass-dashboard2 HTTP {r.status_code}")
+            return flows
+        data = r.json()
+        rows = data.get("stocks") or data.get("rows") or data.get("data") or []
+        if isinstance(data, list):
+            rows = data
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            raw_code = row.get("code") or row.get("ticker") or row.get("symbol")
+            norm = normalize_hk_ticker(raw_code)
+            if not norm:
+                continue
+            f5, f20 = _extract_flow_pair(row)
+            if f5 is not None or f20 is not None:
+                flows[norm] = {"flow5": f5, "flow20": f20}
+        print(f"Loaded {len(flows)} flow rows from hk-ccass-dashboard2.")
+    except Exception as e:
+        print(f"ccass-dashboard2 fetch failed: {e}")
+    return flows
 
 
 def calc_metrics_from_df(code: str, name: str, df: pd.DataFrame):
@@ -218,6 +281,21 @@ def main():
         except Exception as e:
             print(f"Batch error: {e}")
         time.sleep(0.5)
+
+    radar_flows = fetch_ccass_dashboard2_flows()
+    radar_flows.update(load_radar_flows())
+
+    for s in stocks:
+        f = radar_flows.get(s["code"])
+        if f:
+            s["flow5"] = f.get("flow5")
+            s["flow20"] = f.get("flow20")
+            bonus = 0
+            if isinstance(s["flow5"], (int, float)) and s["flow5"] > 0:
+                bonus += 6
+            if isinstance(s["flow20"], (int, float)) and s["flow20"] > 0:
+                bonus += 4
+            s["score"] = max(0, min(100, int(round(s["score"] + bonus))))
 
     total = len(stocks) or 1
     s2_count = sum(1 for s in stocks if s["stage"].startswith("Stage 2"))
