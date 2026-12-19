@@ -30,7 +30,19 @@ FALLBACK_TICKERS = {
 
 
 def get_ggt_tickers(limit: int = MAX_STOCKS) -> dict:
-    """從 akshare 取得港股通成份股名單（自動轉成 Yahoo Finance 0XXX.HK 格式）"""
+    """優先讀本機 data/ggt_tickers.json；再試 akshare；最後退回 FALLBACK_TICKERS"""
+    local_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "ggt_tickers.json")
+    if os.path.exists(local_path):
+        try:
+            with open(local_path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, dict) and data:
+                tickers = {str(k).strip(): str(v).strip() for k, v in list(data.items())[:limit]}
+                print(f"Loaded {len(tickers)} GGT stocks from data/ggt_tickers.json.")
+                return tickers
+        except Exception as e:
+            print(f"Local ggt_tickers.json failed: {e}")
+
     try:
         import akshare as ak
         df = ak.stock_hk_ggt_components_em()
@@ -43,7 +55,6 @@ def get_ggt_tickers(limit: int = MAX_STOCKS) -> dict:
                 digits = "".join(ch for ch in raw if ch.isdigit())
                 if not digits:
                     continue
-                # Yahoo Finance 港股代碼為 4 碼或 5 碼（如 0700.HK、09988.HK -> 9988.HK）
                 yf_code = digits.zfill(4) if len(digits) <= 4 else digits.lstrip("0").zfill(4)
                 yf_code = f"{yf_code}.HK"
                 tickers[yf_code] = str(r[name_col]).strip()
