@@ -17,7 +17,8 @@ jobs:
         with:
           python-version: "3.11"
       - name: Install dependencies
-        run: pip install pandas yfinance requests
+        run: pip install pandas numpy yfinance requests akshare
+
       - name: Build resonance JSON
         run: python scripts/build_resonance_data.py
       - name: Commit & Push
