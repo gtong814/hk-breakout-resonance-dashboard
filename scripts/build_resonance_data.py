@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import time
 from datetime import datetime, timezone, timedelta
 import pandas as pd
@@ -9,24 +10,36 @@ import yfinance as yf
 MAX_STOCKS = 500
 BATCH_SIZE = 50
 
-# 備援名單（當 akshare 暫時無法取得名單時使用）
 FALLBACK_TICKERS = {
-    "0517.HK": "中遠海運國際",
     "0177.HK": "江蘇寧滬高速",
-    "0267.HK": "中信股份",
     "0144.HK": "招商局港口",
     "2162.HK": "康諾亞",
-    "2899.HK": "紫金礦業",
-    "1024.HK": "快手-W",
+    "0517.HK": "中遠海運國際",
+    "0267.HK": "中信股份",
+    "6160.HK": "百濟神州",
     "1398.HK": "工商銀行",
     "0939.HK": "建設銀行",
-    "0700.HK": "騰訊控股",
+    "2899.HK": "紫金礦業",
+    "1024.HK": "快手-W",
     "9988.HK": "阿里巴巴-W",
     "0857.HK": "中國石油股份",
+    "0700.HK": "騰訊控股",
     "0941.HK": "中國移動",
     "0285.HK": "比亞迪電子",
-    "6160.HK": "百濟神州",
 }
+
+
+def normalize_hk_ticker(raw_code: str) -> str | None:
+    """將 09880.HK / 9880 / 00700 統一轉成 Yahoo Finance 可抓嘅格式"""
+    digits = re.sub(r"\D", "", str(raw_code or ""))
+    if not digits:
+        return None
+    if len(digits) >= 5 and digits.startswith("0"):
+        trimmed = digits.lstrip("0")
+        digits = trimmed.zfill(4) if len(trimmed) <= 4 else trimmed
+    else:
+        digits = digits.zfill(4)
+    return f"{digits}.HK"
 
 
 def get_ggt_tickers(limit: int = MAX_STOCKS) -> dict:
@@ -37,9 +50,17 @@ def get_ggt_tickers(limit: int = MAX_STOCKS) -> dict:
             with open(local_path, "r", encoding="utf-8") as f:
                 data = json.load(f)
             if isinstance(data, dict) and data:
-                tickers = {str(k).strip(): str(v).strip() for k, v in list(data.items())[:limit]}
-                print(f"Loaded {len(tickers)} GGT stocks from data/ggt_tickers.json.")
-                return tickers
+                tickers = {}
+                for k, v in data.items():
+                    norm = normalize_hk_ticker(k)
+                    if not norm:
+                        continue
+                    tickers[norm] = str(v).strip()
+                    if len(tickers) >= limit:
+                        break
+                if tickers:
+                    print(f"Loaded {len(tickers)} GGT stocks from data/ggt_tickers.json.")
+                    return tickers
         except Exception as e:
             print(f"Local ggt_tickers.json failed: {e}")
 
@@ -51,13 +72,10 @@ def get_ggt_tickers(limit: int = MAX_STOCKS) -> dict:
             name_col = "名称" if "名称" in df.columns else df.columns[1]
             tickers = {}
             for _, r in df.iterrows():
-                raw = str(r[code_col]).strip()
-                digits = "".join(ch for ch in raw if ch.isdigit())
-                if not digits:
+                norm = normalize_hk_ticker(r[code_col])
+                if not norm:
                     continue
-                yf_code = digits.zfill(4) if len(digits) <= 4 else digits.lstrip("0").zfill(4)
-                yf_code = f"{yf_code}.HK"
-                tickers[yf_code] = str(r[name_col]).strip()
+                tickers[norm] = str(r[name_col]).strip()
                 if len(tickers) >= limit:
                     break
             if tickers:
@@ -65,12 +83,19 @@ def get_ggt_tickers(limit: int = MAX_STOCKS) -> dict:
                 return tickers
     except Exception as e:
         print(f"akshare failed, using fallback tickers: {e}")
-    return FALLBACK_TICKERS
+
+    return {normalize_hk_ticker(k): v for k, v in FALLBACK_TICKERS.items() if normalize_hk_ticker(k)}
 
 
 def calc_metrics_from_df(code: str, name: str, df: pd.DataFrame):
     if df is None or df.empty:
         return None
+    if isinstance(df.columns, pd.MultiIndex):
+        df = df.copy()
+        df.columns = df.columns.get_level_values(0)
+    if "Close" not in df.columns or "Volume" not in df.columns:
+        return None
+
     df = df.dropna(subset=["Close", "Volume"])
     if len(df) < 200:
         return None
@@ -95,17 +120,13 @@ def calc_metrics_from_df(code: str, name: str, df: pd.DataFrame):
     vol_ma20 = float(vol.rolling(20).mean().iloc[-1])
     vol_ratio = float(vol.iloc[-1] / vol_ma20) if vol_ma20 > 0 else 1.0
 
-    # 修正後 Weinstein 階段判定（解決 200D 乖離為正卻顯示「200D下方」的矛盾）
     if price > ma200 and price > ma50 and slope200 >= 0:
         stage = "Stage 2A 突破" if bias50 <= 10 else "Stage 2B 延伸"
-    elif price > ma200 and slope200 < 0:
-        stage = "Stage 1/3 整固"
-    elif price > ma200 and price <= ma50:
+    elif price > ma200:
         stage = "Stage 1/3 整固"
     else:
         stage = "Stage 4 下跌"
 
-    # 操作建議與說明
     if stage == "Stage 2A 突破" and 0 <= bias50 <= 5.0 and vol_ratio >= 1.5:
         action, note = "試倉", "低乖離+放量突破"
     elif stage.startswith("Stage 2") and bias50 > 8.0:
@@ -120,7 +141,6 @@ def calc_metrics_from_df(code: str, name: str, df: pd.DataFrame):
     else:
         action, note = "觀望", "處於200D下方，迴避"
 
-    # 計算共振分數（0–100）
     score = 15
     if stage == "Stage 2A 突破":
         score += 35
