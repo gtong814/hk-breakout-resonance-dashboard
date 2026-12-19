@@ -29,9 +29,15 @@ FALLBACK_TICKERS = {
     "0285.HK": "比亞迪電子",
 }
 
+FLOW_SOURCES = [
+    "https://raw.githubusercontent.com/gtong814/hk-ccass-dashboard2/main/data/latest.json",
+    "https://raw.githubusercontent.com/gtong814/hk-ccass-scanner/main/data/latest.json",
+    "https://raw.githubusercontent.com/gtong814/hkex-ccass-dashboard/main/data/latest.json",
+]
+
 
 def normalize_hk_ticker(raw_code: str) -> str | None:
-    """將 09880.HK / 9880 / 00700 統一轉成 Yahoo Finance 可抓嘅格式"""
+    """統一轉成 Yahoo Finance 可抓嘅港股格式（如 09880.HK -> 9880.HK）"""
     digits = re.sub(r"\D", "", str(raw_code or ""))
     if not digits:
         return None
@@ -43,8 +49,20 @@ def normalize_hk_ticker(raw_code: str) -> str | None:
     return f"{digits}.HK"
 
 
+def ticker_aliases(code: str) -> list[str]:
+    """產生 4 碼與 5 碼候選鍵，方便對齊唔同 repo 嘅 JSON"""
+    norm = normalize_hk_ticker(code)
+    if not norm:
+        return []
+    digits = norm.replace(".HK", "")
+    aliases = [norm, digits, digits.zfill(5)]
+    if len(digits) == 4:
+        aliases.append(f"0{digits}.HK")
+    return list(dict.fromkeys(aliases))
+
+
 def get_ggt_tickers(limit: int = MAX_STOCKS) -> dict:
-    """優先讀本機 data/ggt_tickers.json；再試 akshare；最後退回 FALLBACK_TICKERS"""
+    """優先讀 data/ggt_tickers.json；再試 akshare；最後退回 FALLBACK_TICKERS"""
     local_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "ggt_tickers.json")
     if os.path.exists(local_path):
         try:
@@ -88,65 +106,118 @@ def get_ggt_tickers(limit: int = MAX_STOCKS) -> dict:
     return {normalize_hk_ticker(k): v for k, v in FALLBACK_TICKERS.items() if normalize_hk_ticker(k)}
 
 
-def load_radar_flows() -> dict:
-    """讀取可選嘅本機 data/radar_flows.json"""
-    flow_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "radar_flows.json")
-    if not os.path.exists(flow_path):
-        return {}
+def _to_float_or_none(val):
+    if val is None or isinstance(val, bool):
+        return None
+    if isinstance(val, (int, float)):
+        return None if np.isnan(val) else float(val)
+    s = str(val).replace(",", "").replace("%", "").strip()
+    if not s or s in {"-", "N/A", "null", "None"}:
+        return None
     try:
-        with open(flow_path, "r", encoding="utf-8") as f:
-            raw = json.load(f)
-        flows = {}
-        if isinstance(raw, dict):
-            for k, v in raw.items():
-                norm = normalize_hk_ticker(k)
-                if not norm or not isinstance(v, dict):
-                    continue
-                flows[norm] = {
-                    "flow5": v.get("flow5"),
-                    "flow20": v.get("flow20"),
-                }
-        return flows
-    except Exception as e:
-        print(f"Load radar_flows.json failed: {e}")
-        return {}
+        num = float(s)
+        return None if np.isnan(num) else num
+    except ValueError:
+        return None
+
+
+def _find_flow_in_dict(d: dict, keys: tuple[str, ...]):
+    for k in keys:
+        if k in d and d[k] is not None:
+            num = _to_float_or_none(d[k])
+            if num is not None:
+                return num
+    for v in d.values():
+        if isinstance(v, dict):
+            found = _find_flow_in_dict(v, keys)
+            if found is not None:
+                return found
+    return None
 
 
 def _extract_flow_pair(row: dict):
-    """相容 hk-ccass-dashboard2 內常見嘅 5日／20日資金流欄位名稱"""
-    f5_keys = ("flow5", "flow_5d", "net_flow_5d", "sb_flow_5d", "southbound_5d", "flow_5", "main_flow_5d")
-    f20_keys = ("flow20", "flow_20d", "net_flow_20d", "sb_flow_20d", "southbound_20d", "flow_20", "main_flow_20d")
-    f5 = next((row[k] for k in f5_keys if row.get(k) is not None), None)
-    f20 = next((row[k] for k in f20_keys if row.get(k) is not None), None)
-    return f5, f20
+    f5_keys = (
+        "flow5", "flow_5d", "net_flow_5d", "net_inflow_5d", "sb_flow_5d",
+        "southbound_5d", "southbound_flow_5d", "flow_5", "main_flow_5d", "flow_5d_m",
+    )
+    f20_keys = (
+        "flow20", "flow_20d", "net_flow_20d", "net_inflow_20d", "sb_flow_20d",
+        "southbound_20d", "southbound_flow_20d", "flow_20", "main_flow_20d", "flow_20d_m",
+    )
+    return _find_flow_in_dict(row, f5_keys), _find_flow_in_dict(row, f20_keys)
 
 
-def fetch_ccass_dashboard2_flows() -> dict:
-    """由 gtong814/hk-ccass-dashboard2/data/latest.json 一次過抓資金流"""
-    url = "https://raw.githubusercontent.com/gtong814/hk-ccass-dashboard2/main/data/latest.json"
+def _ingest_flow_payload(data, flows: dict):
+    if isinstance(data, dict):
+        # 處理 { "0700.HK": { "flow5": ... } } 結構
+        dict_hits = 0
+        for k, v in data.items():
+            if isinstance(v, dict):
+                norm = normalize_hk_ticker(k)
+                if norm:
+                    f5, f20 = _extract_flow_pair(v)
+                    if f5 is not None or f20 is not None:
+                        flows[norm] = {"flow5": f5, "flow20": f20}
+                        dict_hits += 1
+        if dict_hits:
+            return
+
+        rows = (
+            data.get("stocks")
+            or data.get("rows")
+            or data.get("data")
+            or data.get("items")
+            or []
+        )
+    elif isinstance(data, list):
+        rows = data
+    else:
+        return
+
+    if not isinstance(rows, list):
+        return
+
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        raw_code = row.get("code") or row.get("ticker") or row.get("symbol") or row.get("hk_code")
+        norm = normalize_hk_ticker(raw_code)
+        if not norm:
+            continue
+        f5, f20 = _extract_flow_pair(row)
+        if f5 is not None or f20 is not None:
+            flows[norm] = {"flow5": f5, "flow20": f20}
+
+
+def fetch_remote_flows() -> dict:
+    """從多個公開 dashboard JSON 合併資金流（後者僅補缺，不覆蓋已抓到嘅數值）"""
+    merged = {}
+    for url in FLOW_SOURCES:
+        try:
+            r = requests.get(url, timeout=20)
+            if not r.ok:
+                print(f"Flow source HTTP {r.status_code}: {url}")
+                continue
+            before = len(merged)
+            _ingest_flow_payload(r.json(), merged)
+            print(f"Flow source OK (+{len(merged) - before}): {url}")
+        except Exception as e:
+            print(f"Flow source failed ({url}): {e}")
+    return merged
+
+
+def load_radar_flows() -> dict:
+    """讀取可選本機 data/radar_flows.json 作最終覆蓋或補漏"""
+    flow_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "radar_flows.json")
+    if not os.path.exists(flow_path):
+        return {}
     flows = {}
     try:
-        r = requests.get(url, timeout=20)
-        if not r.ok:
-            print(f"ccass-dashboard2 HTTP {r.status_code}")
-            return flows
-        data = r.json()
-        rows = data.get("stocks") or data.get("rows") or data.get("data") or []
-        if isinstance(data, list):
-            rows = data
-        for row in rows:
-            if not isinstance(row, dict):
-                continue
-            raw_code = row.get("code") or row.get("ticker") or row.get("symbol")
-            norm = normalize_hk_ticker(raw_code)
-            if not norm:
-                continue
-            f5, f20 = _extract_flow_pair(row)
-            if f5 is not None or f20 is not None:
-                flows[norm] = {"flow5": f5, "flow20": f20}
-        print(f"Loaded {len(flows)} flow rows from hk-ccass-dashboard2.")
+        with open(flow_path, "r", encoding="utf-8") as f:
+            _ingest_flow_payload(json.load(f), flows)
+        print(f"Loaded {len(flows)} rows from data/radar_flows.json.")
     except Exception as e:
-        print(f"ccass-dashboard2 fetch failed: {e}")
+        print(f"Load radar_flows.json failed: {e}")
     return flows
 
 
@@ -282,20 +353,29 @@ def main():
             print(f"Batch error: {e}")
         time.sleep(0.5)
 
-    radar_flows = fetch_ccass_dashboard2_flows()
+    radar_flows = fetch_remote_flows()
     radar_flows.update(load_radar_flows())
 
+    matched_flows = 0
     for s in stocks:
-        f = radar_flows.get(s["code"])
+        f = None
+        for alias in ticker_aliases(s["code"]):
+            norm_alias = normalize_hk_ticker(alias)
+            if norm_alias and norm_alias in radar_flows:
+                f = radar_flows[norm_alias]
+                break
         if f:
             s["flow5"] = f.get("flow5")
             s["flow20"] = f.get("flow20")
+            matched_flows += 1
             bonus = 0
             if isinstance(s["flow5"], (int, float)) and s["flow5"] > 0:
                 bonus += 6
             if isinstance(s["flow20"], (int, float)) and s["flow20"] > 0:
                 bonus += 4
             s["score"] = max(0, min(100, int(round(s["score"] + bonus))))
+
+    print(f"Merged flows for {matched_flows}/{len(stocks)} stocks.")
 
     total = len(stocks) or 1
     s2_count = sum(1 for s in stocks if s["stage"].startswith("Stage 2"))
