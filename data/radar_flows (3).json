@@ -1,0 +1,142 @@
+{
+  "0177.HK": {
+    "flow5": 326.96,
+    "flow20": 243.83,
+    "source_type": "proxy_turnover"
+  },
+  "00177.HK": {
+    "flow5": 326.96,
+    "flow20": 243.83,
+    "source_type": "proxy_turnover"
+  },
+  "1113.HK": {
+    "flow5": 817.15,
+    "flow20": 1136.82,
+    "source_type": "proxy_turnover"
+  },
+  "01113.HK": {
+    "flow5": 817.15,
+    "flow20": 1136.82,
+    "source_type": "proxy_turnover"
+  },
+  "2269.HK": {
+    "flow5": 1770.39,
+    "flow20": 3230.29,
+    "source_type": "proxy_turnover"
+  },
+  "02269.HK": {
+    "flow5": 1770.39,
+    "flow20": 3230.29,
+    "source_type": "proxy_turnover"
+  },
+  "1919.HK": {
+    "flow5": -206.13,
+    "flow20": -1212.01,
+    "source_type": "proxy_turnover"
+  },
+  "01919.HK": {
+    "flow5": -206.13,
+    "flow20": -1212.01,
+    "source_type": "proxy_turnover"
+  },
+  "0144.HK": {
+    "flow5": 379.78,
+    "flow20": 975.44,
+    "source_type": "proxy_turnover"
+  },
+  "00144.HK": {
+    "flow5": 379.78,
+    "flow20": 975.44,
+    "source_type": "proxy_turnover"
+  },
+  "2162.HK": {
+    "flow5": 97.27,
+    "flow20": 590.47,
+    "source_type": "proxy_turnover"
+  },
+  "02162.HK": {
+    "flow5": 97.27,
+    "flow20": 590.47,
+    "source_type": "proxy_turnover"
+  },
+  "0517.HK": {
+    "flow5": 59.23,
+    "flow20": 61.67,
+    "source_type": "proxy_turnover"
+  },
+  "00517.HK": {
+    "flow5": 59.23,
+    "flow20": 61.67,
+    "source_type": "proxy_turnover"
+  },
+  "2382.HK": {
+    "flow5": 1241.0,
+    "flow20": 1599.37,
+    "source_type": "proxy_turnover"
+  },
+  "02382.HK": {
+    "flow5": 1241.0,
+    "flow20": 1599.37,
+    "source_type": "proxy_turnover"
+  },
+  "0700.HK": {
+    "flow5": -14454.42,
+    "flow20": -19716.6,
+    "source_type": "proxy_turnover"
+  },
+  "00700.HK": {
+    "flow5": -14454.42,
+    "flow20": -19716.6,
+    "source_type": "proxy_turnover"
+  },
+  "9988.HK": {
+    "flow5": -15777.86,
+    "flow20": -33253.35,
+    "source_type": "proxy_turnover"
+  },
+  "09988.HK": {
+    "flow5": -15777.86,
+    "flow20": -33253.35,
+    "source_type": "proxy_turnover"
+  },
+  "9880.HK": {
+    "flow5": 3607.19,
+    "flow20": 5953.04,
+    "source_type": "proxy_turnover"
+  },
+  "09880.HK": {
+    "flow5": 3607.19,
+    "flow20": 5953.04,
+    "source_type": "proxy_turnover"
+  },
+  "2276.HK": {
+    "flow5": 53.61,
+    "flow20": 180.75,
+    "source_type": "proxy_turnover"
+  },
+  "02276.HK": {
+    "flow5": 53.61,
+    "flow20": 180.75,
+    "source_type": "proxy_turnover"
+  },
+  "6693.HK": {
+    "flow5": -168.26,
+    "flow20": 1108.39,
+    "source_type": "proxy_turnover"
+  },
+  "06693.HK": {
+    "flow5": -168.26,
+    "flow20": 1108.39,
+    "source_type": "proxy_turnover"
+  },
+  "1177.HK": {
+    "flow5": 1225.97,
+    "flow20": 3805.35,
+    "source_type": "proxy_turnover"
+  },
+  "01177.HK": {
+    "flow5": 1225.97,
+    "flow20": 3805.35,
+    "source_type": "proxy_turnover"
+  }
+}
