@@ -1,345 +1,297 @@
 import json
+import math
 import os
-import re
 import time
 from datetime import datetime, timezone, timedelta
-import pandas as pd
+from pathlib import Path
+
 import numpy as np
+import pandas as pd
 import yfinance as yf
 
-MAX_STOCKS = 500
-BATCH_SIZE = 50
+HKT = timezone(timedelta(hours=8))
 
-FALLBACK_TICKERS = {
-    "0177.HK": "江蘇寧滬高速",
-    "0144.HK": "招商局港口",
-    "2162.HK": "康諾亞",
-    "0517.HK": "中遠海運國際",
-    "0267.HK": "中信股份",
-    "6160.HK": "百濟神州",
-    "1398.HK": "工商銀行",
-    "0939.HK": "建設銀行",
-    "2899.HK": "紫金礦業",
-    "1024.HK": "快手-W",
-    "9988.HK": "阿里巴巴-W",
-    "0857.HK": "中國石油股份",
-    "0700.HK": "騰訊控股",
-    "0941.HK": "中國移動",
-    "0285.HK": "比亞迪電子",
-}
+ROOT = Path(__file__).resolve().parent.parent
+DATA_DIR = ROOT / "data"
+FLOWS_PATH = DATA_DIR / "radar_flows.json"
+OUT_PATH = DATA_DIR / "latest.json"
+
+DEFAULT_CODES = [
+    "0177.HK", "1113.HK", "2269.HK", "1919.HK", "0144.HK", "2162.HK", "0517.HK",
+    "2382.HK", "0267.HK", "6160.HK", "1177.HK", "0697.HK", "0700.HK", "9988.HK",
+    "3690.HK", "1810.HK", "0941.HK", "0883.HK", "2800.HK", "3033.HK",
+]
 
 
-def normalize_hk_ticker(raw_code: str) -> str | None:
-    """統一轉成 Yahoo Finance 可抓嘅港股格式（如 09880.HK -> 9880.HK）"""
-    digits = re.sub(r"\D", "", str(raw_code or ""))
+def norm_hk_code(raw: str) -> str:
+    digits = "".join(ch for ch in str(raw or "") if ch.isdigit())
     if not digits:
-        return None
-    if len(digits) >= 5 and digits.startswith("0"):
-        trimmed = digits.lstrip("0")
-        digits = trimmed.zfill(4) if len(trimmed) <= 4 else trimmed
-    else:
-        digits = digits.zfill(4)
-    return f"{digits}.HK"
+        return ""
+    return f"{digits.zfill(4)}.HK"
 
 
-def ticker_aliases(code: str) -> list[str]:
-    """產生 4 碼、5 碼與純數字候選鍵，方便對齊 radar_flows.json"""
-    norm = normalize_hk_ticker(code)
-    if not norm:
-        return []
-    digits = norm.replace(".HK", "")
-    stripped = digits.lstrip("0") or "0"
-    aliases = [
-        norm,
-        digits,
-        stripped,
-        digits.zfill(5),
-        f"{digits}.HK",
-        f"{digits.zfill(5)}.HK",
-    ]
-    if len(digits) == 4:
-        aliases.append(f"0{digits}.HK")
-    return list(dict.fromkeys(aliases))
+def load_universe() -> list[str]:
+    for fname in ("universe.csv", "ggt_universe.csv", "watchlist.csv"):
+        p = DATA_DIR / fname
+        if p.exists():
+            try:
+                df = pd.read_csv(p)
+                for col in ("code", "ticker", "symbol", "hk_code"):
+                    if col in df.columns:
+                        codes = [norm_hk_code(x) for x in df[col].dropna().tolist()]
+                        codes = [c for c in codes if c]
+                        if codes:
+                            return list(dict.fromkeys(codes))
+            except Exception:
+                pass
+    return DEFAULT_CODES
 
 
-def get_ggt_tickers(limit: int = MAX_STOCKS) -> dict:
-    """優先讀 data/ggt_tickers.json；再試 akshare；最後退回 FALLBACK_TICKERS"""
-    local_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "ggt_tickers.json")
-    if os.path.exists(local_path):
-        try:
-            with open(local_path, "r", encoding="utf-8") as f:
-                data = json.load(f)
-            if isinstance(data, dict) and data:
-                tickers = {}
-                for k, v in data.items():
-                    norm = normalize_hk_ticker(k)
-                    if not norm:
-                        continue
-                    tickers[norm] = str(v).strip()
-                    if len(tickers) >= limit:
-                        break
-                if tickers:
-                    print(f"Loaded {len(tickers)} GGT stocks from data/ggt_tickers.json.")
-                    return tickers
-        except Exception as e:
-            print(f"Local ggt_tickers.json failed: {e}")
-
-    try:
-        import akshare as ak
-        df = ak.stock_hk_ggt_components_em()
-        if df is not None and not df.empty:
-            code_col = "代码" if "代码" in df.columns else df.columns[0]
-            name_col = "名称" if "名称" in df.columns else df.columns[1]
-            tickers = {}
-            for _, r in df.iterrows():
-                norm = normalize_hk_ticker(r[code_col])
-                if not norm:
-                    continue
-                tickers[norm] = str(r[name_col]).strip()
-                if len(tickers) >= limit:
-                    break
-            if tickers:
-                print(f"Loaded {len(tickers)} GGT stocks from akshare.")
-                return tickers
-    except Exception as e:
-        print(f"akshare failed, using fallback tickers: {e}")
-
-    return {normalize_hk_ticker(k): v for k, v in FALLBACK_TICKERS.items() if normalize_hk_ticker(k)}
-
-
-def _to_float_or_none(val):
-    if val is None or isinstance(val, bool):
-        return None
-    if isinstance(val, (int, float)):
-        return None if np.isnan(val) else float(val)
-    s = str(val).replace(",", "").replace("%", "").strip()
-    if not s or s in {"-", "N/A", "null", "None"}:
-        return None
-    try:
-        num = float(s)
-        return None if np.isnan(num) else round(num, 2)
-    except ValueError:
-        return None
-
-
-def fetch_remote_flows() -> dict:
-    return {}
-
-
-def load_radar_flows() -> dict:
-    """讀取本機 data/radar_flows.json 並建立 4/5 碼 alias 索引"""
-    flow_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "radar_flows.json")
-    if not os.path.exists(flow_path):
+def load_flows() -> dict[str, tuple[float | None, float | None]]:
+    if not FLOWS_PATH.exists():
         return {}
-    index = {}
     try:
-        with open(flow_path, "r", encoding="utf-8") as f:
-            raw = json.load(f)
-        if isinstance(raw, dict):
-            for k, v in raw.items():
-                if not isinstance(v, dict):
-                    continue
-                f5 = _to_float_or_none(v.get("flow5"))
-                f20 = _to_float_or_none(v.get("flow20"))
-                if f5 is None and f20 is None:
-                    continue
-                payload = {"flow5": f5, "flow20": f20}
-                for alias in ticker_aliases(k):
-                    index[alias] = payload
-        print(f"Loaded {len(index)} flow aliases from data/radar_flows.json.")
-    except Exception as e:
-        print(f"Load radar_flows.json failed: {e}")
-    return index
+        raw = json.loads(FLOWS_PATH.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+    mapping: dict[str, tuple[float | None, float | None]] = {}
+    items = raw.items() if isinstance(raw, dict) else []
+    for k, v in items:
+        code = norm_hk_code(k)
+        if not code or not isinstance(v, dict):
+            continue
+        f5 = v.get("flow5", v.get("flow_5d", v.get("d5")))
+        f20 = v.get("flow20", v.get("flow_20d", v.get("d20")))
+        f5_val = float(f5) if f5 is not None and math.isfinite(float(f5)) else None
+        f20_val = float(f20) if f20 is not None and math.isfinite(float(f20)) else None
+        mapping[code] = (f5_val, f20_val)
+    return mapping
 
 
-def calc_metrics_from_df(code: str, name: str, df: pd.DataFrame):
-    if df is None or df.empty:
-        return None
-    if isinstance(df.columns, pd.MultiIndex):
-        df = df.copy()
-        df.columns = df.columns.get_level_values(0)
-    if "Close" not in df.columns or "Volume" not in df.columns:
-        return None
+def load_names() -> dict[str, str]:
+    p = DATA_DIR / "stock_names.json"
+    if not p.exists():
+        return {}
+    try:
+        raw = json.loads(p.read_text(encoding="utf-8"))
+        out = {}
+        for k, v in raw.items():
+            code = norm_hk_code(k)
+            if code:
+                out[code] = str(v)
+        return out
+    except Exception:
+        return {}
 
-    df = df.dropna(subset=["Close", "Volume"])
-    if len(df) < 200:
-        return None
 
-    close = df["Close"]
-    vol = df["Volume"]
+def download_history_batched(codes: list[str], batch_size: int = 25) -> dict[str, pd.DataFrame]:
+    result: dict[str, pd.DataFrame] = {}
+    bench_codes = list(dict.fromkeys(codes + ["2800.HK"]))
 
-    price = float(close.iloc[-1])
-    prev = float(close.iloc[-2])
-    if prev <= 0 or price <= 0:
-        return None
-    chg = (price - prev) / prev * 100.0
+    for i in range(0, len(bench_codes), batch_size):
+        batch = bench_codes[i : i + batch_size]
+        df = None
+        for attempt in range(3):
+            try:
+                df = yf.download(
+                    tickers=" ".join(batch),
+                    period="1y",
+                    interval="1d",
+                    group_by="ticker",
+                    auto_adjust=True,
+                    threads=False,
+                    progress=False,
+                    timeout=30,
+                )
+                if df is not None and not df.empty:
+                    break
+            except Exception:
+                time.sleep(1.5 * (attempt + 1))
 
-    ma50 = float(close.rolling(50).mean().iloc[-1])
-    ma200 = float(close.rolling(200).mean().iloc[-1])
-    ma200_prev = float(close.rolling(200).mean().iloc[-20])
+        if df is None or df.empty:
+            continue
 
-    bias50 = (price - ma50) / ma50 * 100.0
-    bias200 = (price - ma200) / ma200 * 100.0
-    slope200 = (ma200 - ma200_prev) / ma200_prev * 100.0
-
-    vol_ma20 = float(vol.rolling(20).mean().iloc[-1])
-    vol_ratio = float(vol.iloc[-1] / vol_ma20) if vol_ma20 > 0 else 1.0
-
-    if price > ma200 and price > ma50 and slope200 >= 0:
-        stage = "Stage 2A 突破" if bias50 <= 10 else "Stage 2B 延伸"
-    elif price > ma200:
-        stage = "Stage 1/3 整固"
-    else:
-        stage = "Stage 4 下跌"
-
-    if stage == "Stage 2A 突破" and 0 <= bias50 <= 5.0 and vol_ratio >= 1.5:
-        action, note = "試倉", "低乖離+放量突破"
-    elif stage.startswith("Stage 2") and bias50 > 8.0:
-        action, note = "等回踩", "50D乖離>8%，不追高"
-    elif stage.startswith("Stage 2"):
-        action, note = "核對週線", "偏強但量能待放大"
-    elif stage == "Stage 1/3 整固":
-        if slope200 < 0:
-            action, note = "觀望", "站上200D但斜率向下"
+        if len(batch) == 1:
+            c = batch[0]
+            sub = df.dropna(how="all")
+            if not sub.empty:
+                result[c] = sub
         else:
-            action, note = "底倉", "均線上方整固"
-    else:
-        action, note = "觀望", "處於200D下方，迴避"
+            for c in batch:
+                try:
+                    if c in df.columns.get_level_values(0):
+                        sub = df[c].dropna(how="all")
+                        if not sub.empty:
+                            result[c] = sub
+                except Exception:
+                    continue
+        time.sleep(0.6)
+    return result
 
-    score = 15
-    if stage == "Stage 2A 突破":
-        score += 35
-    elif stage == "Stage 2B 延伸":
+
+def calc_stage(close: float, sma50: float | None, sma150: float | None, sma200: float | None, sma150_prev: float | None) -> str:
+    if sma150 is None or sma200 is None:
+        return "Stage 1/3 整固"
+    slope_up = sma150_prev is not None and sma150 >= sma150_prev * 0.998
+    slope_dn = sma150_prev is not None and sma150 < sma150_prev * 0.995
+    if close > sma150 and sma50 is not None and close > sma50 and slope_up:
+        if sma200 is not None and close > sma200 * 1.12:
+            return "Stage 2B 延伸"
+        return "Stage 2A 突破"
+    if close < sma150 and slope_dn:
+        return "Stage 4 下跌"
+    return "Stage 1/3 整固"
+
+
+def calc_sata(close: float, sma50: float | None, sma150: float | None, sma150_prev: float | None, ret20: float, bench_ret20: float, vol_ratio: float) -> int:
+    score = 0
+    if sma150 is not None and close > sma150:
+        score += 1
+    if sma150 is not None and sma150_prev is not None and sma150 >= sma150_prev:
+        score += 1
+    if sma50 is not None and close > sma50:
+        score += 1
+    if sma50 is not None and sma150 is not None and sma50 > sma150:
+        score += 1
+    if ret20 > bench_ret20:
+        score += 1
+    if vol_ratio >= 1.2:
+        score += 1
+    return score
+
+
+def calc_resonance_score(stage: str, bias50: float | None, bias200: float | None, vol_ratio: float, sata: int, flow5: float | None) -> int:
+    score = 40
+    if "2A" in stage:
         score += 25
-    elif stage == "Stage 1/3 整固":
-        score += 12 if slope200 >= 0 else 6
+    elif "2B" in stage:
+        score += 12
+    elif "1/3" in stage:
+        score += 10
     else:
+        score -= 15
+
+    if bias50 is not None:
+        if 0 <= bias50 <= 6:
+            score += 15
+        elif bias50 > 8:
+            score -= 12
+
+    if bias200 is not None and bias200 > 25:
         score -= 10
 
-    if 0 <= bias50 <= 5:
-        score += 25
-    elif 5 < bias50 <= 8:
-        score += 15
-    elif bias50 > 8:
+    if vol_ratio >= 1.5:
+        score += 12
+    elif vol_ratio >= 1.0:
         score += 5
 
-    if vol_ratio >= 2.0:
-        score += 25
-    elif vol_ratio >= 1.5:
-        score += 18
-    elif vol_ratio >= 1.1:
-        score += 8
+    score += sata * 2
+    if flow5 is not None and flow5 > 0:
+        score += 5
 
-    score = max(0, min(100, int(round(score))))
-
-    return {
-        "code": code,
-        "name": name,
-        "price": round(price, 2),
-        "chg": round(chg, 2),
-        "stage": stage,
-        "bias50": round(bias50, 2),
-        "bias200": round(bias200, 2),
-        "vol_ratio": round(vol_ratio, 2),
-        "flow5": None,
-        "flow20": None,
-        "score": score,
-        "action": action,
-        "note": note,
-    }
+    return max(0, min(100, int(round(score))))
 
 
-def main():
-    tickers = get_ggt_tickers(MAX_STOCKS)
-    codes = list(tickers.keys())
-    stocks = []
+def main() -> None:
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    codes = load_universe()
+    flows = load_flows()
+    names = load_names()
 
-    for i in range(0, len(codes), BATCH_SIZE):
-        batch = codes[i:i + BATCH_SIZE]
-        print(f"Downloading batch {i // BATCH_SIZE + 1}/{(len(codes) - 1) // BATCH_SIZE + 1} ({len(batch)} tickers)...")
-        try:
-            raw = yf.download(
-                batch,
-                period="1y",
-                interval="1d",
-                group_by="ticker",
-                progress=False,
-                auto_adjust=False,
-                threads=True,
-            )
-            for code in batch:
-                try:
-                    if len(batch) == 1:
-                        sub_df = raw
-                    elif isinstance(raw.columns, pd.MultiIndex) and code in raw.columns.get_level_values(0):
-                        sub_df = raw[code]
-                    else:
-                        continue
-                    row = calc_metrics_from_df(code, tickers[code], sub_df)
-                    if row:
-                        stocks.append(row)
-                except Exception as e:
-                    print(f"Parse skip {code}: {e}")
-        except Exception as e:
-            print(f"Batch error: {e}")
-        time.sleep(0.5)
+    hist_map = download_history_batched(codes)
+    bench_df = hist_map.get("2800.HK")
+    bench_ret20 = 0.0
+    if bench_df is not None and len(bench_df) >= 22:
+        c_now = float(bench_df["Close"].iloc[-1])
+        c_prev = float(bench_df["Close"].iloc[-21])
+        if c_prev > 0:
+            bench_ret20 = (c_now - c_prev) / c_prev * 100.0
 
-    radar_flows = fetch_remote_flows()
-    radar_flows.update(load_radar_flows())
+    rows = []
+    failed = []
 
-    matched_flows = 0
-    for s in stocks:
-        f = None
-        for alias in ticker_aliases(s["code"]):
-            if alias in radar_flows:
-                f = radar_flows[alias]
-                break
-        if f:
-            s["flow5"] = f.get("flow5")
-            s["flow20"] = f.get("flow20")
-            matched_flows += 1
-            bonus = 0
-            if isinstance(s["flow5"], (int, float)) and s["flow5"] > 0:
-                bonus += 6
-            if isinstance(s["flow20"], (int, float)) and s["flow20"] > 0:
-                bonus += 4
-            s["score"] = max(0, min(100, int(round(s["score"] + bonus))))
+    for code in codes:
+        df = hist_map.get(code)
+        if df is None or len(df) < 30:
+            failed.append(code)
+            continue
 
-    total = len(stocks) or 1
-    hit_rate = round(matched_flows / total * 100, 1)
-    print(f"Flow KPI: total_flow_keys={len(radar_flows)}, matched={matched_flows}/{len(stocks)} ({hit_rate}%)")
+        close_s = df["Close"].dropna()
+        vol_s = df["Volume"].fillna(0)
+        if len(close_s) < 30:
+            failed.append(code)
+            continue
 
-    s2_count = sum(1 for s in stocks if s["stage"].startswith("Stage 2"))
-    s4_count = sum(1 for s in stocks if s["stage"] == "Stage 4 下跌")
-    sata6_count = sum(1 for s in stocks if s["score"] >= 60)
+        close = float(close_s.iloc[-1])
+        prev_close = float(close_s.iloc[-2]) if len(close_s) >= 2 else close
+        chg_pct = ((close - prev_close) / prev_close * 100.0) if prev_close > 0 else 0.0
 
-    s2_pct = round(s2_count / total * 100, 1)
-    s4_pct = round(s4_count / total * 100, 1)
-    sata6_pct = round(sata6_count / total * 100, 1)
+        sma50 = float(close_s.rolling(50).mean().iloc[-1]) if len(close_s) >= 50 else None
+        sma150_series = close_s.rolling(150).mean()
+        sma150 = float(sma150_series.iloc[-1]) if len(close_s) >= 150 and pd.notna(sma150_series.iloc[-1]) else None
+        sma150_prev = float(sma150_series.iloc[-11]) if len(close_s) >= 160 and pd.notna(sma150_series.iloc[-11]) else sma150
+        sma200 = float(close_s.rolling(200).mean().iloc[-1]) if len(close_s) >= 200 else None
 
-    if s4_pct >= 50:
-        regime_label = "負面 (Stage 4 偏弱)"
-    elif s2_pct >= 50:
-        regime_label = "正面 (Stage 2 偏強)"
+        vol_ma20 = float(vol_s.rolling(20).mean().iloc[-1]) if len(vol_s) >= 20 else 0.0
+        vol_ratio = round(float(vol_s.iloc[-1]) / vol_ma20, 2) if vol_ma20 > 0 else 0.0
+
+        ret20 = ((close - float(close_s.iloc[-21])) / float(close_s.iloc[-21]) * 100.0) if len(close_s) >= 21 and float(close_s.iloc[-21]) > 0 else 0.0
+        bias50 = round((close - sma50) / sma50 * 100.0, 2) if sma50 and sma50 > 0 else None
+        bias200 = round((close - sma200) / sma200 * 100.0, 2) if sma200 and sma200 > 0 else None
+
+        stage = calc_stage(close, sma50, sma150, sma200, sma150_prev)
+        sata = calc_sata(close, sma50, sma150, sma150_prev, ret20, bench_ret20, vol_ratio)
+
+        f5, f20 = flows.get(code, (None, None))
+        score = calc_resonance_score(stage, bias50, bias200, vol_ratio, sata, f5)
+
+        rows.append({
+            "code": code,
+            "name": names.get(code, code),
+            "close": round(close, 2),
+            "chg_pct": round(chg_pct, 2),
+            "stage": stage,
+            "bias50": bias50,
+            "bias200": bias200,
+            "vol_ratio": vol_ratio,
+            "flow5": f5,
+            "flow20": f20,
+            "sata": sata,
+            "score": score,
+        })
+
+    rows.sort(key=lambda r: (r["score"], r["vol_ratio"]), reverse=True)
+    total = len(rows)
+    s4_pct = round(sum(1 for r in rows if "4" in r["stage"]) / total * 100.0, 1) if total else 0.0
+    s2_pct = round(sum(1 for r in rows if "2" in r["stage"]) / total * 100.0, 1) if total else 0.0
+    sata_ge6_pct = round(sum(1 for r in rows if r["sata"] >= 6) / total * 100.0, 1) if total else 0.0
+
+    if s4_pct >= 60:
+        env_label = "逆風偏弱（控倉）"
+    elif s4_pct <= 35 and s2_pct >= 35:
+        env_label = "順風擴散"
     else:
-        regime_label = "中性 (震盪分化)"
+        env_label = "中性震盪"
 
-    hkt = timezone(timedelta(hours=8))
+    now_hkt = datetime.now(HKT).strftime("%Y-%m-%d %H:%M HKT")
     payload = {
-        "updated_at": datetime.now(hkt).strftime("%Y-%m-%d %H:%M HKT"),
-        "regime": {
-            "label": regime_label,
-            "s4_pct": s4_pct,
-            "s2_pct": s2_pct,
-            "sata6_pct": sata6_pct,
+        "updated_at": now_hkt,
+        "meta": {
+            "updated_at": now_hkt,
+            "env_label": env_label,
+            "stage4_pct": s4_pct,
+            "stage2_pct": s2_pct,
+            "sata_ge6_pct": sata_ge6_pct,
+            "failed_count": len(failed),
         },
-        "stocks": sorted(stocks, key=lambda x: x["score"], reverse=True),
+        "stocks": rows,
     }
 
-    os.makedirs("data", exist_ok=True)
-    with open("data/latest.json", "w", encoding="utf-8") as f:
-        json.dump(payload, f, ensure_ascii=False, indent=2)
-    print(f"Saved data/latest.json with {len(stocks)} stocks.")
+    tmp_path = OUT_PATH.with_suffix(".json.tmp")
+    tmp_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(tmp_path, OUT_PATH)
+    print(f"Flow KPI: total={total}, failed={len(failed)}, s4={s4_pct}%, s2={s2_pct}%, sata>=6={sata_ge6_pct}%")
 
 
 if __name__ == "__main__":
