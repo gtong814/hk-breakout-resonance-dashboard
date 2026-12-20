@@ -12,10 +12,12 @@ HKT = timezone(timedelta(hours=8))
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT / "data"
-GGT_PATH = DATA_DIR / "ggt_tickers.json"
+GGT_JSON_PATH = DATA_DIR / "ggt_tickers.json"
 FLOWS_PATH = DATA_DIR / "radar_flows.json"
 NAMES_PATH = DATA_DIR / "stock_names.json"
 OUT_PATH = DATA_DIR / "latest.json"
+
+MAX_CODES = 500
 
 DEFAULT_CODES = [
     "0177.HK", "1113.HK", "2269.HK", "1919.HK", "0144.HK", "2162.HK", "0517.HK",
@@ -30,7 +32,6 @@ def norm_hk_code(raw: str) -> str:
     if not digits:
         return ""
     return f"{digits.zfill(4)}.HK"
-
 
 
 def _extract_codes_names(obj, codes: list[str], names: dict[str, str]) -> None:
@@ -76,9 +77,30 @@ def load_universe_and_names() -> tuple[list[str], dict[str, str]]:
     codes: list[str] = []
     names: dict[str, str] = {}
 
-    if GGT_PATH.exists():
+    for fname in ("ggt_universe.csv", "universe.csv", "watchlist.csv"):
+        p = DATA_DIR / fname
+        if p.exists():
+            try:
+                df = pd.read_csv(p)
+                for col in ("code", "ticker", "symbol", "hk_code"):
+                    if col in df.columns:
+                        csv_codes = [norm_hk_code(x) for x in df[col].dropna().tolist()]
+                        csv_codes = [c for c in csv_codes if c]
+                        if csv_codes:
+                            codes.extend(csv_codes)
+                            name_col = next((n for n in ("name", "cn_name", "title") if n in df.columns), None)
+                            if name_col:
+                                for raw_c, raw_n in zip(df[col], df[name_col]):
+                                    cc = norm_hk_code(raw_c)
+                                    if cc and pd.notna(raw_n) and str(raw_n).strip():
+                                        names[cc] = str(raw_n).strip()
+                            break
+            except Exception:
+                pass
+
+    if GGT_JSON_PATH.exists():
         try:
-            raw = json.loads(GGT_PATH.read_text(encoding="utf-8"))
+            raw = json.loads(GGT_JSON_PATH.read_text(encoding="utf-8"))
             _extract_codes_names(raw, codes, names)
         except Exception:
             pass
@@ -128,9 +150,10 @@ def load_flows() -> dict[str, tuple[float | None, float | None]]:
     return mapping
 
 
-def download_history_batched(codes: list[str], batch_size: int = 25) -> dict[str, pd.DataFrame]:
+def download_history_batched(codes: list[str], batch_size: int = 20) -> dict[str, pd.DataFrame]:
     result: dict[str, pd.DataFrame] = {}
-    bench_codes = list(dict.fromkeys(codes + ["2800.HK"]))
+    clean_codes = [c for c in (norm_hk_code(x) for x in codes) if c]
+    bench_codes = list(dict.fromkeys(clean_codes + ["2800.HK"]))
 
     for i in range(0, len(bench_codes), batch_size):
         batch = bench_codes[i : i + batch_size]
@@ -152,25 +175,40 @@ def download_history_batched(codes: list[str], batch_size: int = 25) -> dict[str
             except Exception:
                 time.sleep(1.5 * (attempt + 1))
 
-        if df is None or df.empty:
-            continue
+        if df is not None and not df.empty:
+            if len(batch) == 1:
+                c = batch[0]
+                sub = df.dropna(how="all")
+                if not sub.empty:
+                    result[c] = sub
+            else:
+                try:
+                    lvl0 = df.columns.get_level_values(0)
+                    for c in batch:
+                        if c in lvl0:
+                            sub = df[c].dropna(how="all")
+                            if not sub.empty:
+                                result[c] = sub
+                except Exception:
+                    pass
+        time.sleep(0.8)
 
-        if len(batch) == 1:
-            c = batch[0]
-            sub = df.dropna(how="all")
-            if not sub.empty:
-                result[c] = sub
-        else:
+    # 單隻 fallback 補抓批次漏掉或被個別壞代號拖累的標的
+    missing = [c for c in bench_codes if c not in result]
+    for code in missing:
+        candidates = [code]
+        if code.startswith("0") and len(code) == 7:  # 如 01308.HK -> 1308.HK
+            candidates.append(code[1:])
+        for cand in candidates:
             try:
-                lvl0 = df.columns.get_level_values(0)
+                sub = yf.Ticker(cand).history(period="1y", interval="1d", auto_adjust=True)
+                if sub is not None and not sub.empty:
+                    result[code] = sub
+                    break
             except Exception:
                 continue
-            for c in batch:
-                if c in lvl0:
-                    sub = df[c].dropna(how="all")
-                    if not sub.empty:
-                        result[c] = sub
-        time.sleep(0.5)
+        time.sleep(0.2)
+
     return result
 
 
@@ -261,9 +299,10 @@ def calc_resonance_score(
 def main() -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     codes, names = load_universe_and_names()
+    codes = codes[:MAX_CODES]
     flows = load_flows()
 
-    hist_map = download_history_batched(codes)
+    hist_map = download_history_batched(codes, batch_size=20)
     bench_df = hist_map.get("2800.HK")
     bench_ret20 = 0.0
     if bench_df is not None and len(bench_df) >= 22:
@@ -360,6 +399,7 @@ def main() -> None:
             "stage2_pct": s2_pct,
             "sata_ge6_pct": sata_ge6_pct,
             "failed_count": len(failed),
+            "universe_count": len(codes),
         },
         "stocks": rows,
     }
@@ -367,7 +407,11 @@ def main() -> None:
     tmp_path = OUT_PATH.with_suffix(".json.tmp")
     tmp_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
     os.replace(tmp_path, OUT_PATH)
-    print(f"Done: total={total}, failed={len(failed)}, s4={s4_pct}%, s2={s2_pct}%, sata>=6={sata_ge6_pct}%")
+    sample_failed = failed[:15]
+    print(
+        f"Done: universe={len(codes)}, total={total}, failed={len(failed)}, "
+        f"s4={s4_pct}%, s2={s2_pct}%, sata>=6={sata_ge6_pct}%, sample_failed={sample_failed}"
+    )
 
 
 if __name__ == "__main__":
