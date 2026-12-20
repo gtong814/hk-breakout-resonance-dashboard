@@ -150,6 +150,45 @@ def load_flows() -> dict[str, tuple[float | None, float | None]]:
     return mapping
 
 
+def _extract_field_series(df: pd.DataFrame | None, fields: tuple[str, ...]) -> pd.Series:
+    if df is None or df.empty:
+        return pd.Series(dtype=float)
+
+    if isinstance(df.columns, pd.MultiIndex):
+        lvl0 = [str(x) for x in df.columns.get_level_values(0)]
+        lvl1 = [str(x) for x in df.columns.get_level_values(-1)]
+        for field in fields:
+            if field in lvl1:
+                s = df.xs(field, axis=1, level=-1)
+                if isinstance(s, pd.DataFrame):
+                    s = s.iloc[:, 0]
+                return pd.to_numeric(s, errors="coerce").dropna()
+            if field in lvl0:
+                s = df.xs(field, axis=1, level=0)
+                if isinstance(s, pd.DataFrame):
+                    s = s.iloc[:, 0]
+                return pd.to_numeric(s, errors="coerce").dropna()
+        return pd.Series(dtype=float)
+
+    cols_lower = {str(c).lower(): c for c in df.columns}
+    for field in fields:
+        target = cols_lower.get(field.lower())
+        if target is not None:
+            s = df[target]
+            if isinstance(s, pd.DataFrame):
+                s = s.iloc[:, 0]
+            return pd.to_numeric(s, errors="coerce").dropna()
+    return pd.Series(dtype=float)
+
+
+def get_close_series(df: pd.DataFrame | None) -> pd.Series:
+    return _extract_field_series(df, ("Close", "Adj Close"))
+
+
+def get_volume_series(df: pd.DataFrame | None) -> pd.Series:
+    return _extract_field_series(df, ("Volume",))
+
+
 def download_history_batched(codes: list[str], batch_size: int = 20) -> dict[str, pd.DataFrame]:
     result: dict[str, pd.DataFrame] = {}
     clean_codes = [c for c in (norm_hk_code(x) for x in codes) if c]
@@ -183,7 +222,7 @@ def download_history_batched(codes: list[str], batch_size: int = 20) -> dict[str
                     result[c] = sub
             else:
                 try:
-                    lvl0 = df.columns.get_level_values(0)
+                    lvl0 = set(df.columns.get_level_values(0)) if isinstance(df.columns, pd.MultiIndex) else set()
                     for c in batch:
                         if c in lvl0:
                             sub = df[c].dropna(how="all")
@@ -193,11 +232,10 @@ def download_history_batched(codes: list[str], batch_size: int = 20) -> dict[str
                     pass
         time.sleep(0.8)
 
-    # 單隻 fallback 補抓批次漏掉或被個別壞代號拖累的標的
     missing = [c for c in bench_codes if c not in result]
     for code in missing:
         candidates = [code]
-        if code.startswith("0") and len(code) == 7:  # 如 01308.HK -> 1308.HK
+        if code.startswith("0") and len(code) == 7:
             candidates.append(code[1:])
         for cand in candidates:
             try:
@@ -303,11 +341,11 @@ def main() -> None:
     flows = load_flows()
 
     hist_map = download_history_batched(codes, batch_size=20)
-    bench_df = hist_map.get("2800.HK")
+    bench_close = get_close_series(hist_map.get("2800.HK"))
     bench_ret20 = 0.0
-    if bench_df is not None and len(bench_df) >= 22:
-        c_now = float(bench_df["Close"].iloc[-1])
-        c_prev = float(bench_df["Close"].iloc[-21])
+    if len(bench_close) >= 22:
+        c_now = float(bench_close.iloc[-1])
+        c_prev = float(bench_close.iloc[-21])
         if c_prev > 0:
             bench_ret20 = (c_now - c_prev) / c_prev * 100.0
 
@@ -316,15 +354,12 @@ def main() -> None:
 
     for code in codes:
         df = hist_map.get(code)
-        if df is None or len(df) < 30:
-            failed.append(code)
-            continue
-
-        close_s = df["Close"].dropna()
-        vol_s = df["Volume"].fillna(0)
+        close_s = get_close_series(df)
         if len(close_s) < 30:
             failed.append(code)
             continue
+
+        vol_s = get_volume_series(df).reindex(close_s.index).fillna(0)
 
         close = float(close_s.iloc[-1])
         prev_close = float(close_s.iloc[-2]) if len(close_s) >= 2 else close
@@ -407,6 +442,10 @@ def main() -> None:
     tmp_path = OUT_PATH.with_suffix(".json.tmp")
     tmp_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
     os.replace(tmp_path, OUT_PATH)
+
+    failed_path = DATA_DIR / "failed_codes.json"
+    failed_path.write_text(json.dumps(failed, ensure_ascii=False, indent=2), encoding="utf-8")
+
     sample_failed = failed[:15]
     print(
         f"Done: universe={len(codes)}, total={total}, failed={len(failed)}, "
