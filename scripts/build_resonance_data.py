@@ -53,7 +53,7 @@ def _extract_codes_names(obj, codes: list[str], names: dict[str, str]) -> None:
                     codes.append(c)
                     nm = item.get("name") or item.get("cn_name") or item.get("title")
                     if nm:
-                        names[c] = str(nm)
+                        names[c] = str(nm).strip()
             else:
                 _extract_codes_names(item, codes, names)
     elif isinstance(obj, dict):
@@ -65,12 +65,12 @@ def _extract_codes_names(obj, codes: list[str], names: dict[str, str]) -> None:
             c = norm_hk_code(k)
             if c:
                 codes.append(c)
-                if isinstance(v, str):
-                    names[c] = v
+                if isinstance(v, str) and v.strip():
+                    names[c] = v.strip()
                 elif isinstance(v, dict):
                     nm = v.get("name") or v.get("cn_name") or v.get("title")
                     if nm:
-                        names[c] = str(nm)
+                        names[c] = str(nm).strip()
 
 
 def load_universe_and_names() -> tuple[list[str], dict[str, str]]:
@@ -111,8 +111,8 @@ def load_universe_and_names() -> tuple[list[str], dict[str, str]]:
             if isinstance(raw_names, dict):
                 for k, v in raw_names.items():
                     c = norm_hk_code(k)
-                    if c and v:
-                        names[c] = str(v)
+                    if c and v and str(v).strip():
+                        names[c] = str(v).strip()
         except Exception:
             pass
 
