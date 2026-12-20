@@ -25,10 +25,12 @@ DEFAULT_CODES = [
 
 
 def norm_hk_code(raw: str) -> str:
-    digits = "".join(ch for ch in str(raw or "") if ch.isdigit())
+    s = str(raw or "").upper().replace("$", "").replace(".HK", "").strip()
+    digits = "".join(ch for ch in s if ch.isdigit())
     if not digits:
         return ""
     return f"{digits.zfill(4)}.HK"
+
 
 
 def _extract_codes_names(obj, codes: list[str], names: dict[str, str]) -> None:
