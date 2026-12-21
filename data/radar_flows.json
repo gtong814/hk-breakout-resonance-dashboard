@@ -9,31 +9,15 @@
   "0939.HK": { "flow5": 25.9, "flow20": 7.1 },
   "6160.HK": { "flow5": 58.5, "flow20": 12.5 },
   "0941.HK": { "flow5": 10.3, "flow20": -27.0 },
-  "0285.HK": { "flow5": 45.7, "flow20": 10.8 }
-  "1548.HK": { "flow5": 12.3, "flow20": 4.5 },
-  "1177.HK": { "flow5": 8.9, "flow20": -2.1 }
-  "2899.HK": { "flow5": 20.6, "flow20": 19.2 },
-  "1024.HK": { "flow5": 41.0, "flow20": 10.5 },
-  "9660.HK": { "flow5": 6.7, "flow20": 3.0 },
-  "2269.HK": { "flow5": 14.3, "flow20": -18.1 },
-  "0857.HK": { "flow5": 14.3, "flow20": -18.1 },
-  "1398.HK": { "flow5": 23.5, "flow20": 12.8 },
-  "9988.HK": { "flow5": 17.4, "flow20": 16.5 },
-  "0939.HK": { "flow5": 25.9, "flow20": 7.1 },
-  "6160.HK": { "flow5": 58.5, "flow20": 12.5 },
-  "0941.HK": { "flow5": 10.3, "flow20": -27.0 },
   "0285.HK": { "flow5": 45.7, "flow20": 10.8 },
+  "1548.HK": { "flow5": 12.3, "flow20": 4.5 },
+  "1177.HK": { "flow5": 8.9, "flow20": -2.1 },
   "2228.HK": { "flow5": null, "flow20": null },
   "1066.HK": { "flow5": null, "flow20": null },
-  "1177.HK": { "flow5": null, "flow20": null },
   "6855.HK": { "flow5": null, "flow20": null },
   "2268.HK": { "flow5": null, "flow20": null },
   "3696.HK": { "flow5": null, "flow20": null },
   "0241.HK": { "flow5": null, "flow20": null },
   "3692.HK": { "flow5": null, "flow20": null },
   "2359.HK": { "flow5": null, "flow20": null }
-}
-
-
-
 }
